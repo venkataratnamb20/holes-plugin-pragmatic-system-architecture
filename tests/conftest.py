@@ -15,6 +15,14 @@ Fixtures:
         honours ``--max-count`` and ``--since`` so analyzers see realistic slices.
     fixed_now: ``datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)`` — never use the real clock.
     context: ``Context(git=None, now=fixed_now)`` for analyzers that do not need git.
+    git_repo: like ``make_repo`` but also runs ``git init`` + one commit with fixed
+        author and dates (``git_repo({"a.py": "x = 1\\n"})``); needs a git binary.
+
+Analyzer tests typically do::
+
+    def test_rule(make_repo, context):
+        root = make_repo({"src/a.py": "..."})
+        result = ANALYZER(snapshot(root), parse_config({}), context)
 
 Hypothesis runs with the ``deterministic`` profile (derandomised, no deadline) unless
 ``HYPOTHESIS_PROFILE`` selects another registered profile.
@@ -194,11 +202,14 @@ def git_repo(make_repo: Callable[..., Path]) -> Callable[..., Path]:
             "GIT_COMMITTER_EMAIL": "ada@example.invalid",
             "GIT_AUTHOR_DATE": "2026-01-01T00:00:00+00:00",
             "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+00:00",
+            # Isolate from the developer's global/system git config (signing, hooks...).
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
         }
         for argv in (
             ["git", "init", "-q", "-b", "main"],
             ["git", "add", "-A"],
-            ["git", "commit", "-q", "-m", "initial"],
+            ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "initial"],
         ):
             subprocess.run(argv, cwd=root, env=env, check=True, capture_output=True)
         return root

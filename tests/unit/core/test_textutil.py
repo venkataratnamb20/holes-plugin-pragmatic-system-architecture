@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from pragmatic_arch.core.textutil import (
@@ -120,3 +122,30 @@ def test_evidence_at_strips_redacts_and_truncates() -> None:
     text = "x = 1\n    password = 'hunter2hunter2'   \n"
     assert evidence_at(text, 2) == "password = 'hunt****'"
     assert evidence_at("a" * 300, 1, max_len=10) == "a" * 9 + "…"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a." * 50_000,
+        "token" * 10_000,
+        "secret_token_api_key-" * 2_000,
+        "http://a:" + "a" * 50_000,
+        "x://a:aaaa " * 10_000,
+        "eyJ" + "a" * 50_000,
+    ],
+)
+def test_redact_stays_linear_on_adversarial_input(text: str) -> None:
+    started = time.perf_counter()
+    redact(text)
+    assert time.perf_counter() - started < 0.5
+
+
+def test_evidence_at_clips_minified_lines_before_redacting() -> None:
+    line = "var a=1;" * 200_000 + ' password="hunter2hunter2"'
+    started = time.perf_counter()
+    snippet = evidence_at(line, 1, max_len=40)
+    assert time.perf_counter() - started < 0.5
+    assert len(snippet) == 40
+    secret_line = 'password="hunter2hunter2hunter2" ' + "x" * 5000
+    assert "hunter2hunter2hunter2" not in evidence_at(secret_line, 1, max_len=60)

@@ -34,9 +34,11 @@ def _git(root: Path, *args: str, when: int = 1_700_000_000) -> None:
         "GIT_AUTHOR_DATE": stamp,
         "GIT_COMMITTER_DATE": stamp,
         "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
         "HOME": str(root.parent),
     }
-    subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    argv = ["git", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args]
+    subprocess.run(argv, cwd=root, env=env, check=True, capture_output=True)
 
 
 @pytest.fixture

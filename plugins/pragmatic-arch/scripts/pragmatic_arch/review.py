@@ -458,7 +458,8 @@ def _run_scan(args: argparse.Namespace, out: TextIO) -> int:
     Raises:
         ConfigError: For unknown analyzers or invalid inputs (exit 2).
     """
-    names = [normalise_name(n) for n in args.analyzers if normalise_name(n) != "all"]
+    requested = [normalise_name(n) for n in args.analyzers]
+    names = [] if "all" in requested else requested
     unknown = [n for n in names if n not in ANALYZER_MODULES]
     if unknown:
         choices = ", ".join(ANALYZER_MODULES)

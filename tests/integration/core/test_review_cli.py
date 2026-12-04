@@ -113,6 +113,13 @@ def test_scan_json_envelope_and_unavailable_analyzers(project: Path) -> None:
     assert any(e.startswith("modules: not available") for e in meta["errors"])
 
 
+def test_scan_all_wins_over_individual_names(project: Path) -> None:
+    code, out, _ = _pa("--format", "json", "scan", "security", "all", "--path", str(project))
+    analyzers = [r["analyzer"] for r in json.loads(out)["result"]["results"]]
+    assert code == 0
+    assert analyzers == ["security", "holism", "review"]
+
+
 @pytest.mark.parametrize(("fail_on", "expected"), [("high", 1), ("low", 1), ("none", 0)])
 def test_scan_fail_on(project: Path, fail_on: str, expected: int) -> None:
     assert _pa("scan", "--path", str(project), "--fail-on", fail_on)[0] == expected

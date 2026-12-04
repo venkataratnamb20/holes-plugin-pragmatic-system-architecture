@@ -4,7 +4,9 @@ Redaction is a Pipeline of regex passes (private-key blocks, URL credentials, be
 tokens, well-known token shapes, then ``key = value`` assignments). Every pass masks with
 the same :func:`_mask` function, which leaves already-masked values untouched, so
 :func:`redact` is idempotent. Book Step 8 (exposed passwords and sensitive data in logs):
-tool output must never re-expose the secret it reports.
+tool output must never re-expose the secret it reports. Every pattern uses bounded
+quantifiers around its anchors so redaction stays linear on minified or adversarial
+input (hooks run it on every edit).
 
 Examples:
     >>> redact('password = "hunter2hunter2"')
@@ -45,7 +47,7 @@ _PRIVATE_KEY = re.compile(
     re.DOTALL,
 )
 _URL_CREDENTIALS = re.compile(
-    r"(?P<head>\b[a-z][a-z0-9+.-]*://[^:/@\s]+:)(?P<value>[^@/\s]+)(?P<tail>@)",
+    r"(?P<head>\b[a-z][a-z0-9+.-]{0,30}://[^:/@\s]{1,128}:)(?P<value>[^@/\s]{1,256})(?P<tail>@)",
     re.IGNORECASE,
 )
 _AUTH_HEADER = re.compile(
@@ -71,11 +73,11 @@ _TOKEN_SHAPES = re.compile(
 _ASSIGNMENT = re.compile(
     r"""(?xi)
     (?P<head>
-      (?<![\w.\-])[\w.\-]*?
+      (?<![\w.\-])[\w.\-]{0,64}?
       (?:password|passwd|pwd|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key
          |credentials?|auth[_\-]?key|client[_\-]?secret)
-      [\w.\-]*
-      ["']?\s*(?:=>|:=|[:=])\s*
+      [\w.\-]{0,64}
+      ["']?[ \t]{0,16}(?:=>|:=|[:=])[ \t]{0,16}
     )
     (?: "(?P<dq>[^"\n]+)"?
       | '(?P<sq>[^'\n]+)'?
@@ -289,8 +291,10 @@ def truncate(text: str, max_len: int) -> str:
 def evidence_at(text: str, line: int, *, max_len: int = 160) -> str:
     """Build a safe evidence snippet from one line of a file.
 
-    The line is stripped, redacted *before* truncation (so a cut cannot leave half a
-    secret unmatched) and then shortened.
+    The line is stripped and redacted *before* the final truncation (so a cut cannot
+    leave half a secret unmatched). Very long (minified) lines are first clipped to a
+    window several times ``max_len`` wide, which bounds the redaction cost while any
+    secret visible in the final snippet still lies wholly inside the window.
 
     Args:
         text: Full file content.
@@ -300,4 +304,5 @@ def evidence_at(text: str, line: int, *, max_len: int = 160) -> str:
     Returns:
         The redacted, stripped and truncated line.
     """
-    return truncate(redact(line_text(text, line).strip()), max_len)
+    window = line_text(text, line).strip()[: max(4 * max_len, 1024)]
+    return truncate(redact(window), max_len)

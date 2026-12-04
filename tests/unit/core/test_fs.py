@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -125,10 +126,20 @@ def test_default_ignored_dirs_include_spec_entries() -> None:
         ("a\\b.py", "a/*.py", True),
         ("a/b.py", "a\\*.py", True),
         ("src/modules/billing/api.py", "src/modules/billing/**", True),
+        ("a/b/c.py", "**/**/**/c.py", True),
+        ("a/b/c.py", "a/**/**", True),
+        ("c.py", "**/**/c.py", True),
     ],
 )
 def test_match_glob(path: str, pattern: str, expected: bool) -> None:
     assert match_glob(path, pattern) is expected
+
+
+def test_repeated_double_star_patterns_do_not_backtrack() -> None:
+    path = "/".join(["segment"] * 60) + "/file.txt"
+    started = time.perf_counter()
+    assert not match_glob(path, "**/**/**/**/**/**/x.py")
+    assert time.perf_counter() - started < 0.5
 
 
 def test_path_matches_any_checks_ancestors() -> None:

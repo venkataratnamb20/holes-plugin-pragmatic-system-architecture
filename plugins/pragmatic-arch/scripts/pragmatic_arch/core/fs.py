@@ -313,6 +313,8 @@ def _compile_glob(pattern: str) -> re.Pattern[str]:
     text = _normalise(pattern)
     if text.endswith("/"):
         text += "**"
+    # Repeated ``**`` segments add nothing but nested backtracking: collapse them.
+    text = re.sub(r"(?:\*\*/)+\*\*(?=/|$)", "**", re.sub(r"(?:\*\*/){2,}", "**/", text))
     prefix = "^" if "/" in text else "^(?:.*/)?"
     return re.compile(prefix + _translate(text) + "$")
 
