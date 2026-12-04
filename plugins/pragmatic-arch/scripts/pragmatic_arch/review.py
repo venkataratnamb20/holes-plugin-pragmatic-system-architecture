@@ -263,7 +263,7 @@ def run_review(
     }
     report = Report(
         root=base.resolve().as_posix(),
-        generated_at=ctx.now.isoformat(),
+        generated_at=ctx.now.isoformat(timespec="seconds"),
         version=__version__,
         results=(*results, AnalyzerResult(META_ANALYZER, (), metrics, tuple(pipeline_errors))),
         suppressed=sum(tally.values()),
