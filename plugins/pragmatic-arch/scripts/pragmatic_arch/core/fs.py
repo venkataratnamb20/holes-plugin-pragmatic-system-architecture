@@ -403,6 +403,46 @@ def _read_text(root: Path, rel: str) -> str:
     return "" if len(data) > MAX_FILE_BYTES else _decode(data)
 
 
+class _TextCache:
+    """Least-recently-used text cache bounded by :data:`CACHE_BUDGET_CHARS` characters.
+
+    A tiny mutable helper owned by one snapshot; it keeps a running size so inserts
+    stay O(1) amortised even for tens of thousands of files.
+    """
+
+    def __init__(self) -> None:
+        """Create an empty cache."""
+        self._entries: OrderedDict[str, str] = OrderedDict()
+        self._chars = 0
+
+    def get(self, key: str) -> str | None:
+        """Return a cached text and mark it recently used.
+
+        Args:
+            key: Normalised path.
+
+        Returns:
+            The text, or ``None`` when not cached.
+        """
+        text = self._entries.get(key)
+        if text is not None:
+            self._entries.move_to_end(key)
+        return text
+
+    def put(self, key: str, text: str) -> None:
+        """Insert a text, evicting the least recently used entries over budget.
+
+        Args:
+            key: Normalised path (not yet cached).
+            text: Decoded content.
+        """
+        self._entries[key] = text
+        self._chars += len(text)
+        while self._chars > CACHE_BUDGET_CHARS and len(self._entries) > 1:
+            _, evicted = self._entries.popitem(last=False)
+            self._chars -= len(evicted)
+
+
 @dataclass(frozen=True)
 class RepoSnapshot:
     """Immutable listing of a repository plus a lazy text cache.
@@ -425,9 +465,9 @@ class RepoSnapshot:
         return {f.path: f for f in self.files}
 
     @cached_property
-    def _cache(self) -> OrderedDict[str, str]:
+    def _cache(self) -> _TextCache:
         """LRU cache of decoded file contents."""
-        return OrderedDict()
+        return _TextCache()
 
     @cached_property
     def paths(self) -> frozenset[str]:
@@ -507,16 +547,11 @@ class RepoSnapshot:
             The decoded text or ``""``.
         """
         key = _normalise(path)
-        cache = self._cache
-        if key in cache:
-            cache.move_to_end(key)
-            return cache[key]
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
         text = _read_text(self.root, key)
-        cache[key] = text
-        total = sum(len(v) for v in cache.values())
-        while total > CACHE_BUDGET_CHARS and len(cache) > 1:
-            _, evicted = cache.popitem(last=False)
-            total -= len(evicted)
+        self._cache.put(key, text)
         return text
 
 

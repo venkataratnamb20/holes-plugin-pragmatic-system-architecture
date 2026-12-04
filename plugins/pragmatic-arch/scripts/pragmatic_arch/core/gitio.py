@@ -204,6 +204,10 @@ def log(
 ) -> tuple[Commit, ...]:
     """Read commit history with per-file numstat churn (newest first, merges included).
 
+    ``--relative`` makes numstat paths relative to the runner's directory, so a project
+    living in a monorepo sub-directory gets paths that match its own snapshot (changes
+    outside that directory are omitted from ``files``).
+
     Args:
         run: Git runner.
         max_commits: Maximum number of commits to read.
@@ -222,6 +226,7 @@ def log(
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
+        "--relative",
         "--numstat",
         LOG_FORMAT,
     ]
