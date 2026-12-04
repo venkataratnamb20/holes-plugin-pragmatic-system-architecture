@@ -62,3 +62,14 @@ def test_inline_suppression_moves_with_the_code(
     line = len(body)
     assert inline_suppressed("\n".join(body), line, rule)
     assert inline_suppressed("\n".join([*inserted, *body]), line + len(inserted), rule)
+
+
+@given(before=st.lists(_line, max_size=10), target=_line, after=st.lists(_line, max_size=10))
+def test_fingerprint_stable_under_crlf_line_endings(
+    before: list[str], target: str, after: list[str]
+) -> None:
+    lines = [*before, target, *after]
+    line = len(before) + 1
+    lf = _finding_at("\n".join(lines), line)
+    crlf = _finding_at("\r\n".join(lines), line)
+    assert lf.fingerprint() == crlf.fingerprint()

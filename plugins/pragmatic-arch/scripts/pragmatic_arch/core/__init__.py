@@ -1,13 +1,25 @@
-"""Core contracts shared by every pragmatic-arch feature (SPEC section 4.1).
+"""Core contracts shared by every pragmatic-arch feature (SPEC section 4.1, v1.1 section B).
+
+``core`` imports nothing from the rest of the package.
 
 Modules:
     model: findings, analyzer results and reports (immutable value objects).
-    fs: fast repository snapshot with lazy cached reads.
+    rules: ``Rule`` records; every finding is built with ``Rule.at``.
+    metrics: typed metric contracts per analyzer.
+    fs: repository snapshot (git or directory listing) and safe text sources.
+    globs: the single glob implementation.
+    paths: plugin data, per-repository cache and hook state locations.
     config: ``.pragmatic-arch.json`` parsing and validation.
-    gitio: git access through an injected runner.
+    policy: organisation floors applied on top of project configuration.
+    errors: shared exceptions.
+    gitio: hardened git access through an injected runner.
     graph: dependency-graph algorithms (Tarjan SCC, cycles, fan-in/out).
+    facts: module map, import edges and the facts protocol shared by analyzers.
+    registry: analyzer specification and execution context.
     suppress: inline ``pa-ignore`` comments, baselines and ignore paths.
     render: stable JSON and Markdown rendering.
-    registry: analyzer protocol and execution context.
-    textutil: secret redaction and small text helpers.
+    artifacts: machine-readable blocks inside architecture artifacts.
+    clikit: shared CLI parent parser, envelope writer and clock.
+    textutil: secret redaction, sanitising and small text helpers.
+    version: the package version.
 """

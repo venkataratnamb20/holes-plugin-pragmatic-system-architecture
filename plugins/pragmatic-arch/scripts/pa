@@ -1,0 +1,44 @@
+#!/bin/sh
+# pragmatic-arch launcher (POSIX sh). Invoke as:
+#   sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" <args>
+#
+# Picks the first interpreter that is Python >= 3.10, in this order:
+#   $PRAGMATIC_ARCH_PYTHON (explicit override), python3, python, py -3
+# Each candidate is probed with -S (no site imports) and stdin from /dev/null, so the
+# probe is fast and never consumes a hook's JSON payload. The chosen interpreter
+# replaces this shell (exec): exit status, stdin and stdout pass through untouched and
+# pa.py is never re-run after a failure.
+#
+# Without a suitable interpreter: `pa hook ...` exits 0 silently (hooks must fail open
+# and never block the user's tool calls); anything else prints an install hint and
+# exits 127. Set PRAGMATIC_ARCH_DEBUG=1 to see the hint for hooks too.
+
+# Directory of this script using only shell built-ins (no dirname on minimal PATHs).
+case "$0" in
+    */*) here=${0%/*} ;;
+    *) here=. ;;
+esac
+probe='import sys;sys.exit(sys.version_info<(3,10))'
+
+if [ -n "${PRAGMATIC_ARCH_PYTHON:-}" ] &&
+    "$PRAGMATIC_ARCH_PYTHON" -S -c "$probe" </dev/null >/dev/null 2>&1; then
+    exec "$PRAGMATIC_ARCH_PYTHON" "$here/pa.py" "$@"
+fi
+
+for py in python3 python "py -3"; do
+    command -v "${py%% *}" >/dev/null 2>&1 || continue
+    # $py is intentionally unquoted: "py -3" is a command plus a flag.
+    if $py -S -c "$probe" </dev/null >/dev/null 2>&1; then
+        exec $py "$here/pa.py" "$@"
+    fi
+done
+
+hint="pragmatic-arch: Python 3.10+ not found (tried PRAGMATIC_ARCH_PYTHON, python3, python, py -3). Install Python 3.10 or newer, or set PRAGMATIC_ARCH_PYTHON to its path."
+if [ "${1:-}" = "hook" ]; then
+    if [ "${PRAGMATIC_ARCH_DEBUG:-}" = "1" ]; then
+        echo "$hint" >&2
+    fi
+    exit 0
+fi
+echo "$hint" >&2
+exit 127

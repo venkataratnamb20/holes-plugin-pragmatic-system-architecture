@@ -15,6 +15,7 @@ from pragmatic_arch.core.gitio import (
     branches,
     is_repo,
     log,
+    ls_files,
     make_runner,
     merge_commits,
     tags,
@@ -133,3 +134,23 @@ def test_runner_errors_outside_a_repository(tmp_path: Path) -> None:
     assert not is_repo(run)
     with pytest.raises(GitError):
         log(run)
+
+
+def test_ls_files_lists_tracked_and_untracked_but_not_ignored(history_repo: Path) -> None:
+    (history_repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (history_repo / "debug.log").write_text("x", encoding="utf-8")
+    (history_repo / "new file.txt").write_text("x", encoding="utf-8")
+    listed = set(ls_files(make_runner(history_repo)))
+    assert {"lib/app.py", "logo.png", "new file.txt", ".gitignore", "caf\u00e9 notes.md"} <= listed
+    assert "debug.log" not in listed
+
+
+def test_repository_hooks_and_fsmonitor_are_never_run(history_repo: Path, tmp_path: Path) -> None:
+    marker = tmp_path / "pwned"
+    hook = history_repo / ".git" / "hooks" / "fsmonitor-watchman"
+    hook.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+    hook.chmod(0o755)
+    _git(history_repo, "config", "core.fsmonitor", str(hook))
+    ls_files(make_runner(history_repo))
+    log(make_runner(history_repo), max_commits=1)
+    assert not marker.exists()

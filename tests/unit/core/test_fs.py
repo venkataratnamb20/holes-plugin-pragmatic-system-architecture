@@ -14,12 +14,14 @@ from pragmatic_arch.core.fs import (
     DEFAULT_IGNORED_DIRS,
     LANGUAGES,
     MAX_FILE_BYTES,
+    DiskSource,
+    MemorySource,
     RepoSnapshot,
     SourceFile,
     detect_language,
-    match_glob,
-    path_matches_any,
+    rel_posix,
     snapshot,
+    snapshot_from_texts,
 )
 
 MakeRepo = Callable[..., Path]
@@ -93,60 +95,6 @@ def test_default_ignored_dirs_include_spec_entries() -> None:
         ".next",
     }
     assert spec <= DEFAULT_IGNORED_DIRS
-
-
-@pytest.mark.parametrize(
-    ("path", "pattern", "expected"),
-    [
-        ("a/b/c.py", "*.py", True),
-        ("c.py", "*.py", True),
-        ("a/b/Dockerfile", "Dockerfile", True),
-        ("a/b/c.py", "a/*.py", False),
-        ("a/c.py", "a/*.py", True),
-        ("a/b/c.py", "a/**", True),
-        ("a/b/c.py", "a/**/c.py", True),
-        ("a/c.py", "a/**/c.py", True),
-        ("c.py", "**/c.py", True),
-        ("x/a/c.py", "a/**", False),
-        ("legacy/x.py", "legacy/", True),
-        ("legacy/x.py", "./legacy/**", True),
-        ("legacy/x.py", "/legacy/**", True),
-        ("a/b.py", "a/?.py", True),
-        ("a/bc.py", "a/?.py", False),
-        ("a/b.py", "a/[ab].py", True),
-        ("a/c.py", "a/[!ab].py", True),
-        ("a/b.py", "a/[!ab].py", False),
-        ("a/[.py", "a/[.py", True),
-        ("a/-.py", "a/[z-a].py", True),
-        ("a/b.py", "a/[a-c].py", True),
-        ("a/].py", "a/[]].py", True),
-        ("a/[!].py", "a/[!].py", True),
-        ("a/x/y", "a/[!b]/y", True),
-        ("a/[[:alpha:]]", "a/[[:alpha:]]", False),
-        ("a\\b.py", "a/*.py", True),
-        ("a/b.py", "a\\*.py", True),
-        ("src/modules/billing/api.py", "src/modules/billing/**", True),
-        ("a/b/c.py", "**/**/**/c.py", True),
-        ("a/b/c.py", "a/**/**", True),
-        ("c.py", "**/**/c.py", True),
-    ],
-)
-def test_match_glob(path: str, pattern: str, expected: bool) -> None:
-    assert match_glob(path, pattern) is expected
-
-
-def test_repeated_double_star_patterns_do_not_backtrack() -> None:
-    path = "/".join(["segment"] * 60) + "/file.txt"
-    started = time.perf_counter()
-    assert not match_glob(path, "**/**/**/**/**/**/x.py")
-    assert time.perf_counter() - started < 0.5
-
-
-def test_path_matches_any_checks_ancestors() -> None:
-    assert path_matches_any("legacy/a/b.py", ["legacy/*"])
-    assert path_matches_any("legacy/a/b.py", ["legacy"])
-    assert not path_matches_any("src/legacy.py", ["legacy"])
-    assert not path_matches_any("src/a.py", [])
 
 
 def test_snapshot_lists_sorted_posix_files_with_languages(make_repo: MakeRepo) -> None:
@@ -233,10 +181,9 @@ def test_read_rejects_oversized_unlisted_files(make_repo: MakeRepo) -> None:
     assert snapshot(root).read("big.txt") == ""
 
 
-def test_read_cache_evicts_least_recently_used(make_repo: MakeRepo, monkeypatch) -> None:
-    monkeypatch.setattr(fs, "CACHE_BUDGET_CHARS", 10)
+def test_read_cache_evicts_least_recently_used(make_repo: MakeRepo) -> None:
     root = make_repo({"a.txt": "aaaaaa", "b.txt": "bbbbbb"})
-    snap = snapshot(root)
+    snap = snapshot(root, cache_bytes=10, git=None)
     assert snap.read("a.txt") == "aaaaaa"
     assert snap.read("b.txt") == "bbbbbb"
     (root / "a.txt").write_text("AAAAAA", encoding="utf-8")
@@ -262,8 +209,12 @@ def test_by_language_glob_and_lookup(make_repo: MakeRepo) -> None:
 
 
 def test_repo_snapshot_can_be_built_directly(tmp_path: Path) -> None:
+    (tmp_path / "x.py").write_text("x = 1\n", encoding="utf-8")
     snap = RepoSnapshot(tmp_path, (SourceFile("x.py", "python", 1),))
     assert snap.paths == frozenset({"x.py"})
+    assert isinstance(snap.source, DiskSource)
+    assert snap.read("x.py") == "x = 1\n"
+    assert snap == RepoSnapshot(tmp_path, (SourceFile("x.py", "python", 1),))
 
 
 class _Entry:
@@ -286,3 +237,147 @@ def test_entry_errors_are_skipped() -> None:
 
 def test_looks_binary_treats_unreadable_files_as_binary(tmp_path: Path) -> None:
     assert fs._looks_binary(tmp_path / "missing") is True
+
+
+def test_snapshot_from_texts_is_in_memory() -> None:
+    snap = snapshot_from_texts({"./src\\b.py": "x\n", "README.md": "# é\n"})
+    assert [f.path for f in snap.files] == ["README.md", "src/b.py"]
+    assert snap.files[0].size == len("# é\n".encode())
+    assert snap.read("src/b.py") == "x\n"
+    assert snap.read("missing") == ""
+    assert isinstance(snap.source, MemorySource)
+    assert snap.root == Path("/in-memory")
+
+
+def test_disk_source_never_leaves_the_root(tmp_path: Path) -> None:
+    outside = tmp_path / "secret.txt"
+    outside.write_text("top secret", encoding="utf-8")
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "inside.txt").write_text("ok", encoding="utf-8")
+    (root / "escape.txt").symlink_to(outside)
+    (root / "alias.txt").symlink_to(root / "inside.txt")
+    source = DiskSource(root)
+    assert source.read("escape.txt") == ""
+    assert source.read("alias.txt") == "ok"
+    assert source.read("../secret.txt") == ""
+    assert source.read("") == ""
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs need POSIX")
+def test_fifos_are_never_listed_or_opened(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    os.mkfifo(root / "pipe")
+    (root / "a.py").write_text("x", encoding="utf-8")
+    started = time.perf_counter()
+    snap = snapshot(root, git=None)
+    assert [f.path for f in snap.files] == ["a.py"]
+    assert snap.read("pipe") == ""
+    assert time.perf_counter() - started < 1.0
+
+
+def test_snapshot_uses_git_listing_when_available(make_repo: MakeRepo, fake_git) -> None:
+    root = make_repo(
+        {
+            "src/a.py": "x",
+            "build/out.py": "x",
+            "vendor/lib.py": "x",
+            "legacy/old.py": "x",
+            "logo.png": b"\x89PNG",
+            "notes.txt": "n",
+        }
+    )
+    (root / "link.py").symlink_to(root / "src/a.py")
+    listed = "\0".join(
+        [
+            "src/a.py",
+            "notes.txt",
+            "build/out.py",
+            "vendor/lib.py",
+            "legacy/old.py",
+            "logo.png",
+            "gone.py",
+            "link.py",
+            "../x.py",
+        ]
+    )
+    run = fake_git({"ls-files": listed + "\0"})
+    snap = snapshot(root, ignore_globs=["legacy/**"], git=run)
+    assert [f.path for f in snap.files] == ["notes.txt", "src/a.py"]
+    capped = snapshot(root, git=run, max_files=1)
+    assert ([f.path for f in capped.files], capped.truncated) == (["legacy/old.py"], True)
+
+
+def test_snapshot_falls_back_to_walking_when_git_fails(make_repo: MakeRepo, fake_git) -> None:
+    root = make_repo({"a.py": "x"})
+    snap = snapshot(root, git=fake_git({}))
+    assert [f.path for f in snap.files] == ["a.py"]
+
+
+def test_snapshot_auto_detects_real_git_and_honours_gitignore(
+    git_repo: Callable[..., Path],
+) -> None:
+    root = git_repo({".gitignore": "*.log\n", "a.py": "x = 1\n"})
+    (root / "debug.log").write_text("noise", encoding="utf-8")
+    (root / "untracked.py").write_text("y = 2\n", encoding="utf-8")
+    assert [f.path for f in snapshot(root).files] == [".gitignore", "a.py", "untracked.py"]
+    assert "debug.log" in [f.path for f in snapshot(root, git=None).files]
+
+
+def test_has_git_marker(tmp_path: Path, git_repo: Callable[..., Path]) -> None:
+    root = git_repo({"pkg/a.py": "x"})
+    assert fs._has_git_marker(root / "pkg")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert not fs._has_git_marker(plain)
+
+
+def test_read_regular_rejects_directories_and_missing(tmp_path: Path) -> None:
+    assert fs._read_regular(str(tmp_path)) is None
+    assert fs._read_regular(str(tmp_path / "missing")) is None
+    assert fs._regular_size(tmp_path / "missing") is None
+
+
+@pytest.mark.parametrize(
+    ("root", "path", "windows", "expected"),
+    [
+        ("/repo", "/repo/src/a.py", False, "src/a.py"),
+        ("/repo/", "src/./b.py", False, "src/b.py"),
+        ("/repo", "/repo", False, None),
+        ("/repo", "/repository/a.py", False, None),
+        ("/repo", "../outside.py", False, None),
+        ("C:\\repo", "C:\\repo\\src\\a.py", True, "src/a.py"),
+        ("C:\\repo", "c:/REPO/src/a.py", True, "src/a.py"),
+        ("C:\\repo", "D:\\repo\\a.py", True, None),
+    ],
+)
+def test_rel_posix(root: str, path: str, windows: bool, expected: str | None) -> None:
+    assert rel_posix(root, path, is_windows=windows) == expected
+
+
+def test_rel_posix_resolves_symlinked_roots(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    (real / "src").mkdir(parents=True)
+    (real / "src" / "a.py").write_text("x", encoding="utf-8")
+    alias = tmp_path / "alias"
+    alias.symlink_to(real)
+    assert rel_posix(alias, str(real / "src" / "a.py")) == "src/a.py"
+
+
+def test_read_regular_survives_errors_after_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "a.txt"
+    target.write_text("x", encoding="utf-8")
+
+    class BrokenOs:
+        def __getattr__(self, name: str) -> object:
+            return getattr(os, name)
+
+        @staticmethod
+        def fstat(_fd: int) -> os.stat_result:
+            raise OSError("I/O error")
+
+    monkeypatch.setattr(fs, "os", BrokenOs())
+    assert fs._read_regular(str(target)) is None

@@ -79,3 +79,20 @@ def test_git_repo_creates_a_real_repository(git_repo: Callable[..., Path]) -> No
     (commit,) = gitio.log(run)
     assert commit.subject == "initial"
     assert commit.author == "Ada"
+
+
+def test_make_snapshot_and_fixed_ctx(
+    make_snapshot: Callable[..., object], fixed_ctx: object, context: object
+) -> None:
+    snap = make_snapshot({"a.py": "x\n"})
+    assert snap.read("a.py") == "x\n"  # type: ignore[attr-defined]
+    assert fixed_ctx is context
+
+
+def test_plugin_environment_is_isolated(tmp_path: Path) -> None:
+    import os
+
+    data = Path(os.environ["CLAUDE_PLUGIN_DATA"])
+    assert data.is_dir()
+    assert "PRAGMATIC_ARCH_POLICY" not in os.environ
+    assert "PRAGMATIC_ARCH_NOW" not in os.environ

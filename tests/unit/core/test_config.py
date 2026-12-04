@@ -36,7 +36,7 @@ FULL = {
             "public": ["api.py", "contracts/**"],
             "allowed_deps": ["catalog"],
         },
-        {"name": "catalog", "paths": ["./src/modules/catalog/**"]},
+        {"name": "catalog", "paths": ["./src/modules/catalog/**"], "complexity": "crud"},
     ],
     "ignore_paths": ["legacy/**"],
     "disabled_rules": ["SEC-LOG-002"],
@@ -64,6 +64,8 @@ def test_defaults() -> None:
     assert cfg.thresholds.get("unknown", 7) == 7
     assert dict(cfg.thresholds) == dict(DEFAULT_THRESHOLDS)
     assert cfg.warnings == ()
+    assert cfg.locked_rules == frozenset()
+    assert cfg.policy_source is None
 
 
 def test_default_thresholds_cover_spec_keys() -> None:
@@ -90,6 +92,8 @@ def test_parse_full_config() -> None:
     )
     assert catalog.paths == ("src/modules/catalog/**",)
     assert catalog.allowed_deps is None
+    assert catalog.complexity == "crud"
+    assert billing.complexity is None
     assert cfg.ignore_paths == ("legacy/**",)
     assert cfg.disabled_rules == frozenset({"SEC-LOG-002"})
     assert cfg.thresholds["branch_max_age_days"] == 5
@@ -140,6 +144,16 @@ def test_unknown_keys_become_warnings() -> None:
         ({"thresholds": {"x": float("nan")}}, "thresholds.x"),
         ({"thresholds": {"x": "1"}}, "thresholds.x"),
         ({"hooks": 1}, "hooks: expected an object"),
+        (
+            {"modules": [{"name": "a", "paths": ["x"], "complexity": "huge"}]},
+            "modules[0].complexity: expected one of crud, complicated, complex",
+        ),
+        ({"ignore_paths": ["a" * 300]}, "ignore_paths[0]: glob too long or too complex"),
+        ({"ignore_paths": ["*a*b*c*d*e*f*g*h*i*j*k*l*m"]}, "ignore_paths[0]: glob too long"),
+        (
+            {"modules": [{"name": "a", "paths": ["x"], "public": ["?" * 13]}]},
+            "modules[0].public[0]",
+        ),
         ({"hooks": {"enabled": "yes"}}, "hooks.enabled: expected true or false"),
         ({"hooks": {"security_block": "all"}}, "hooks.security_block: expected one of"),
         ({"hooks": {"boundary": "error"}}, "hooks.boundary: expected one of"),

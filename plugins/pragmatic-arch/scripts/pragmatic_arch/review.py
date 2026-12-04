@@ -1,18 +1,22 @@
-"""Review Facade and Pipeline: snapshot → analyzers → suppressions → stage → journey → cache.
+"""Review Facade and Pipeline: snapshot → facts → analyzers → suppressions → stage → cache.
 
-:func:`run_review` is the single entry point used by ``pa.py review``/``scan``, by
-``stage`` and by evals. Each analyzer runs in isolation: an exception or an invalid
-return value becomes an :class:`~pragmatic_arch.core.model.AnalyzerResult` carrying an
-error, so one broken analyzer never sinks the review. Pipeline-level information (files
-scanned, timings, suppression tallies, loader/stage/journey problems) is reported in an
-extra result named ``"review"``.
+:func:`run_review` is the composition root used by ``pa review``/``scan``, ``stage`` and
+the evals. It wires the shared :class:`~pragmatic_arch.facts_impl.LazyFacts`, runs the
+analyzers in dependency order and gives each one a context whose ``results`` holds the
+raw results of the analyzers that ran before it, plus a deadline derived from its
+budget. An exception or an invalid return value becomes an
+:class:`~pragmatic_arch.core.model.AnalyzerResult` carrying an error, so one broken
+analyzer never sinks the review. Pipeline information (files, order, timings,
+suppression tallies, loader/facts/stage/journey problems) is reported in an extra
+result named ``"review"``.
 
 The evolution stage (``pragmatic_arch.stage.assess(report, cfg)``) and the journey
 status (``pragmatic_arch.journey.status(root, cfg)``) are attached when those modules
 are importable; their dataclass results are converted to plain mappings.
 
-The cache ``.pragmatic-arch/cache/last-review.json`` (read by the SessionStart hook) has
-the layout of :func:`pragmatic_arch.core.render.report_to_dict`.
+The cache of the last review lives in the plugin's data directory
+(:func:`pragmatic_arch.core.paths.review_cache_path`), never inside the repository, and
+has the layout of :func:`pragmatic_arch.core.render.report_to_dict`.
 
 Book Step 7 (Evolve): a review is only useful when it is cheap to repeat, so the
 pipeline is deterministic (injected clock, sorted output) and tolerant of partial setups.
@@ -29,25 +33,26 @@ import types
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import TextIO
 
-from pragmatic_arch import __version__
 from pragmatic_arch.analyzers import ANALYZER_MODULES, load_analyzers_with_errors, normalise_name
-from pragmatic_arch.core.config import Config, ConfigError, load_config
+from pragmatic_arch.core.clikit import (
+    common_parent,
+    emit,
+    output_format,
+    parse_now,
+    resolve_now,
+)
+from pragmatic_arch.core.config import Config, load_config
+from pragmatic_arch.core.errors import ConfigError
 from pragmatic_arch.core.fs import RepoSnapshot, snapshot
 from pragmatic_arch.core.gitio import is_repo, make_runner
-from pragmatic_arch.core.model import (
-    AnalyzerResult,
-    Report,
-    Severity,
-    severity_at_least,
-    sort_findings,
-)
-from pragmatic_arch.core.registry import Analyzer, Context
+from pragmatic_arch.core.model import AnalyzerResult, Report, Severity, at_least, sort_findings
+from pragmatic_arch.core.paths import atomic_write_text, review_cache_path
+from pragmatic_arch.core.registry import AnalyzerSpec, Context
 from pragmatic_arch.core.render import (
-    envelope,
     report_markdown,
     report_text,
     report_to_dict,
@@ -56,14 +61,29 @@ from pragmatic_arch.core.render import (
 )
 from pragmatic_arch.core.suppress import load_baseline, partition, write_baseline
 from pragmatic_arch.core.textutil import redact, truncate
+from pragmatic_arch.core.version import __version__
+from pragmatic_arch.facts_impl import LazyFacts
 
-CACHE_PATH = ".pragmatic-arch/cache/last-review.json"
-"""Cache written by every review, relative to the repository root."""
+__all__ = [
+    "BASELINE_MODES",
+    "FAIL_ON_CHOICES",
+    "META_ANALYZER",
+    "REPORT_BASENAME",
+    "ReviewOptions",
+    "cache_path",
+    "exit_status",
+    "make_context",
+    "parse_now",
+    "register_cli",
+    "run_analyzers",
+    "run_review",
+    "save_cache",
+    "write_outputs",
+]
+
 REPORT_BASENAME = "architecture-review"
 FAIL_ON_CHOICES: tuple[str, ...] = ("high", "medium", "low", "none")
 BASELINE_MODES: tuple[str, ...] = ("use", "write", "ignore")
-NOW_ENV = "PRAGMATIC_ARCH_NOW"
-"""Override the clock (Unix epoch or ISO-8601) for reproducible reviews and evals."""
 META_ANALYZER = "review"
 DEFAULT_BUDGET_S = 20.0
 _ERROR_LIMIT = 300
@@ -72,67 +92,85 @@ Clock = Callable[[], float]
 ImportModule = Callable[[str], types.ModuleType]
 
 
-def _run_one(
-    analyzer: Analyzer, snap: RepoSnapshot, cfg: Config, ctx: Context, clock: Clock
-) -> tuple[AnalyzerResult, float]:
-    """Run one analyzer, converting crashes and bad results into error results.
+def _crashed(name: str, exc: Exception) -> AnalyzerResult:
+    """Describe an analyzer crash without leaking secrets from the message.
 
     Args:
-        analyzer: Analyzer to run.
-        snap: Repository snapshot.
-        cfg: Configuration.
-        ctx: Injected git runner and clock.
-        clock: Monotonic timer.
+        name: Analyzer name.
+        exc: The exception.
 
     Returns:
-        ``(result, elapsed seconds)``.
+        An error-only result.
     """
-    name = str(getattr(analyzer, "name", "unknown"))
-    started = clock()
+    message = redact(f"analyzer crashed: {type(exc).__name__}: {exc}")
+    return AnalyzerResult(name, (), {}, (truncate(message, _ERROR_LIMIT),))
+
+
+def _run_one(spec: AnalyzerSpec, snap: RepoSnapshot, cfg: Config, ctx: Context) -> AnalyzerResult:
+    """Run one analyzer, converting crashes, bad results and missing git into errors.
+
+    Args:
+        spec: Analyzer.
+        snap: Repository snapshot.
+        cfg: Configuration.
+        ctx: Context for this analyzer (results and deadline already set).
+
+    Returns:
+        The analyzer's result, keyed by the spec's name.
+    """
+    if spec.needs_git and ctx.git is None:
+        return AnalyzerResult(spec.name, (), {}, ("skipped: needs a git repository",))
     try:
-        result: object = analyzer(snap, cfg, ctx)
+        result: object = spec(snap, cfg, ctx)
     except Exception as exc:  # one broken analyzer must never sink the review
-        message = redact(f"analyzer crashed: {type(exc).__name__}: {exc}")
-        result = AnalyzerResult(name, (), {}, (truncate(message, _ERROR_LIMIT),))
-    elapsed = clock() - started
+        return _crashed(spec.name, exc)
     if not isinstance(result, AnalyzerResult):
-        kind = type(result).__name__
-        error = f"analyzer returned {kind} instead of AnalyzerResult"
-        result = AnalyzerResult(name, (), {}, (error,))
-    return result, elapsed
+        error = f"analyzer returned {type(result).__name__} instead of AnalyzerResult"
+        return AnalyzerResult(spec.name, (), {}, (error,))
+    return result if result.analyzer == spec.name else replace(result, analyzer=spec.name)
 
 
 def run_analyzers(
     snap: RepoSnapshot,
     cfg: Config,
     ctx: Context,
-    analyzers: Iterable[Analyzer],
+    analyzers: Iterable[AnalyzerSpec],
     *,
-    clock: Clock = time.perf_counter,
+    clock: Clock = time.monotonic,
 ) -> tuple[tuple[AnalyzerResult, ...], dict[str, float]]:
-    """Run analyzers sequentially, flagging those slower than ``analyzer_budget_s``.
+    """Run analyzers in order, feeding each one the results of those before it.
+
+    Each analyzer gets ``ctx.deadline = clock() + budget`` where the budget is its
+    ``budget_s`` capped by the ``analyzer_budget_s`` threshold; slower analyzers get an
+    error note (they are expected to return partial results at the deadline).
 
     Args:
         snap: Repository snapshot.
         cfg: Configuration.
-        ctx: Injected context.
-        analyzers: Analyzers in execution order.
-        clock: Monotonic timer (injected in tests).
+        ctx: Base context (now, git, facts).
+        analyzers: Analyzers in execution (dependency) order.
+        clock: Monotonic clock (injected in tests).
 
     Returns:
-        ``(results, {analyzer: seconds})``.
+        ``(raw results in order, {analyzer: seconds})``.
     """
-    budget = float(cfg.thresholds.get("analyzer_budget_s", DEFAULT_BUDGET_S))
-    results: list[AnalyzerResult] = []
+    cap = float(cfg.thresholds.get("analyzer_budget_s", DEFAULT_BUDGET_S))
+    done: dict[str, AnalyzerResult] = {}
     timings: dict[str, float] = {}
-    for analyzer in analyzers:
-        result, elapsed = _run_one(analyzer, snap, cfg, ctx, clock)
+    for spec in analyzers:
+        budget = min(float(spec.budget_s), cap)
+        started = clock()
+        local = replace(
+            ctx, results=MappingProxyType(dict(done)), deadline=started + budget, clock=clock
+        )
+        result = _run_one(spec, snap, cfg, local)
+        elapsed = clock() - started
         timings[result.analyzer] = round(elapsed, 3)
         if elapsed > budget:
             note = f"slow: took {elapsed:.1f} s (budget {budget:g} s)"
             result = replace(result, errors=(*result.errors, note))
-        results.append(result)
-    return tuple(results), timings
+        done[result.analyzer] = result
+    return tuple(done.values()), timings
 
 
 def _suppress(
@@ -195,13 +233,16 @@ class ReviewOptions:
 
     Attributes:
         baseline: Accepted finding fingerprints to suppress.
-        write_cache: Write ``.pragmatic-arch/cache/last-review.json`` (errors ignored).
+        write_cache: Write the review cache into the plugin data dir (errors ignored).
         with_stage: Attach the evolution-stage assessment when available.
         with_journey: Attach the eight-step journey status when available.
         notes: Extra pipeline messages (e.g. analyzers that failed to load).
         max_files: Snapshot size cap; the review notes when it was reached.
-        clock: Monotonic timer used for per-analyzer budgets.
-        import_module: Importer for the optional stage/journey modules.
+        clock: Monotonic clock used for deadlines and timings.
+        import_module: Importer for the optional stage/journey/lang modules.
+        lazy_facts: Replace ``ctx.facts`` with :class:`LazyFacts` for this snapshot
+            (set ``False`` to keep injected facts, e.g. ``StaticFacts`` in tests).
+        env: Environment for the cache location (``os.environ`` when ``None``).
     """
 
     baseline: frozenset[str] = frozenset()
@@ -210,24 +251,27 @@ class ReviewOptions:
     with_journey: bool = True
     notes: tuple[str, ...] = ()
     max_files: int = 50_000
-    clock: Clock = time.perf_counter
+    clock: Clock = time.monotonic
     import_module: ImportModule = importlib.import_module
+    lazy_facts: bool = True
+    env: Mapping[str, str] | None = None
 
 
 def run_review(
     root: Path,
     cfg: Config,
     ctx: Context,
-    analyzers: Sequence[Analyzer] | None = None,
+    analyzers: Sequence[AnalyzerSpec] | None = None,
     options: ReviewOptions | None = None,
 ) -> Report:
-    """Review a repository (Facade over snapshot, analyzers, suppressions and extras).
+    """Review a repository (Facade over snapshot, facts, analyzers and suppressions).
 
     Args:
         root: Repository root.
         cfg: Configuration.
-        ctx: Injected git runner and clock.
-        analyzers: Analyzers to run; every available one when ``None``.
+        ctx: Injected clock and git runner (``facts`` is replaced by lazy facts unless
+            ``options.lazy_facts`` is ``False``).
+        analyzers: Analyzers in execution order; every available one when ``None``.
         options: Pipeline options (defaults: no baseline, cache written, stage and
             journey attached).
 
@@ -237,7 +281,7 @@ def run_review(
     Examples:
         >>> from datetime import datetime, timezone
         >>> import tempfile
-        >>> ctx = Context(git=None, now=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        >>> ctx = Context(now=datetime(2026, 1, 1, tzinfo=timezone.utc))
         >>> with tempfile.TemporaryDirectory() as tmp:
         ...     report = run_review(Path(tmp), Config(), ctx, [], ReviewOptions(write_cache=False))
         >>> report.findings
@@ -245,14 +289,22 @@ def run_review(
     """
     opts = options or ReviewOptions()
     base = Path(root)
-    snap = snapshot(base, ignore_globs=cfg.ignore_paths, max_files=opts.max_files)
+    snap = snapshot(base, ignore_globs=cfg.ignore_paths, max_files=opts.max_files, git=ctx.git)
     pipeline_errors: list[str] = [*opts.notes, *(f"cannot list {e}" for e in snap.errors)]
     if snap.truncated:
         pipeline_errors.append(f"snapshot truncated at {len(snap.files)} files")
     if analyzers is None:
         loaded, load_errors = load_analyzers_with_errors()
         analyzers, pipeline_errors = loaded, [*pipeline_errors, *load_errors]
-    raw, timings = run_analyzers(snap, cfg, ctx, analyzers, clock=opts.clock)
+    lazy = (
+        LazyFacts(snap, cfg, ctx.git, now=ctx.now, import_module=opts.import_module)
+        if opts.lazy_facts
+        else None
+    )
+    run_ctx = ctx if lazy is None else replace(ctx, facts=lazy)
+    raw, timings = run_analyzers(snap, cfg, run_ctx, analyzers, clock=opts.clock)
+    if lazy is not None:
+        pipeline_errors.extend(f"facts: {e}" for e in lazy.errors)
     results, tally = _suppress(raw, snap, cfg, opts.baseline)
     metrics: dict[str, object] = {
         "files": len(snap.files),
@@ -260,6 +312,7 @@ def run_review(
         "languages": snap.language_counts,
         "suppressed_by": dict(sorted(tally.items())),
         "timings_s": timings,
+        "order": [r.analyzer for r in results],
     }
     report = Report(
         root=base.resolve().as_posix(),
@@ -282,31 +335,43 @@ def run_review(
     meta = AnalyzerResult(META_ANALYZER, (), metrics, (*pipeline_errors, *extra))
     report = replace(report, results=(*results, meta), stage=stage, journey=journey)
     if opts.write_cache:
-        save_cache(base, report)
+        save_cache(base, report, os.environ if opts.env is None else opts.env)
     return report
 
 
-def save_cache(root: Path, report: Report) -> Path | None:
-    """Write the review cache, ignoring file-system errors.
+def cache_path(root: Path, env: Mapping[str, str]) -> Path:
+    """Return where the last review of ``root`` is cached (outside the repository).
+
+    Args:
+        root: Repository root.
+        env: Environment (``CLAUDE_PLUGIN_DATA`` ...).
+
+    Returns:
+        The cache file path.
+    """
+    return review_cache_path(root, env)
+
+
+def save_cache(root: Path, report: Report, env: Mapping[str, str] | None = None) -> Path | None:
+    """Write the review cache atomically, ignoring file-system errors.
 
     Args:
         root: Repository root.
         report: Report to cache.
+        env: Environment for the cache location (``os.environ`` when ``None``).
 
     Returns:
         The cache path, or ``None`` when it could not be written.
     """
-    path = Path(root) / CACHE_PATH
+    path = cache_path(root, os.environ if env is None else env)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(to_json(report_to_dict(report)) + "\n", encoding="utf-8")
+        return atomic_write_text(path, to_json(report_to_dict(report)) + "\n")
     except OSError:
         return None
-    return path
 
 
 def write_outputs(out_dir: Path, report: Report) -> tuple[Path, Path]:
-    """Write ``architecture-review.md`` and ``architecture-review.json``.
+    """Write ``architecture-review.md`` and ``architecture-review.json`` atomically.
 
     Args:
         out_dir: Destination directory (created when missing).
@@ -315,11 +380,10 @@ def write_outputs(out_dir: Path, report: Report) -> tuple[Path, Path]:
     Returns:
         ``(markdown path, json path)``.
     """
-    out_dir.mkdir(parents=True, exist_ok=True)
-    md = out_dir / f"{REPORT_BASENAME}.md"
-    js = out_dir / f"{REPORT_BASENAME}.json"
-    md.write_text(report_markdown(report), encoding="utf-8")
-    js.write_text(to_json(report_to_dict(report)) + "\n", encoding="utf-8")
+    md = atomic_write_text(out_dir / f"{REPORT_BASENAME}.md", report_markdown(report))
+    js = atomic_write_text(
+        out_dir / f"{REPORT_BASENAME}.json", to_json(report_to_dict(report)) + "\n"
+    )
     return md, js
 
 
@@ -336,50 +400,28 @@ def exit_status(report: Report, fail_on: str) -> int:
     if fail_on == "none":
         return 0
     threshold = Severity(fail_on)
-    return int(any(severity_at_least(f.severity, threshold) for f in report.findings))
+    return int(any(at_least(f.severity, threshold) for f in report.findings))
 
 
-def parse_now(raw: str) -> datetime:
-    """Parse a clock override (Unix epoch seconds or ISO-8601; naive means UTC).
-
-    Args:
-        raw: Value of ``PRAGMATIC_ARCH_NOW``.
-
-    Returns:
-        Timezone-aware UTC datetime.
-
-    Raises:
-        ConfigError: When the value cannot be parsed.
-    """
-    text = raw.strip()
-    try:
-        if text.replace(".", "", 1).isdigit():
-            return datetime.fromtimestamp(float(text), tz=timezone.utc)
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise ConfigError(f"{NOW_ENV}: expected epoch seconds or ISO-8601, got {raw!r}") from exc
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
-def make_context(root: Path, environ: Mapping[str, str]) -> Context:
+def make_context(
+    root: Path, environ: Mapping[str, str], args: argparse.Namespace | None = None
+) -> Context:
     """Build the production analyzer context (the I/O edge).
 
     Args:
         root: Repository root.
         environ: Environment (``PRAGMATIC_ARCH_NOW`` overrides the clock).
+        args: Parsed arguments (``--now`` overrides the environment).
 
     Returns:
         Context with a git runner when ``root`` is inside a work tree.
 
     Raises:
-        ConfigError: When ``PRAGMATIC_ARCH_NOW`` is invalid.
+        ConfigError: When the clock override is invalid.
     """
     run = make_runner(Path(root))
-    raw_now = environ.get(NOW_ENV)
-    now = parse_now(raw_now) if raw_now else datetime.now(timezone.utc)
-    return Context(git=run if is_repo(run) else None, now=now)
+    now = resolve_now(args, environ)
+    return Context(now=now, git=run if is_repo(run) else None)
 
 
 # --------------------------------------------------------------------------- CLI edge
@@ -394,33 +436,29 @@ def _render(args: argparse.Namespace, out: TextIO, report: Report, command: str)
         report: Report.
         command: Command name for the JSON envelope.
     """
-    fmt = getattr(args, "format", None) or "md"
-    if fmt == "json":
-        out.write(to_json(envelope(command, report_to_dict(report))) + "\n")
-    elif fmt == "text":
-        out.write(report_text(report))
-    else:
-        out.write(report_markdown(report))
+    fmt = output_format(args, "md")
+    text = report_text(report) if fmt == "text" else report_markdown(report)
+    emit(out, command=command, fmt=fmt, result=report_to_dict(report), text=text)
 
 
 def _prepare(args: argparse.Namespace) -> tuple[Path, Config, frozenset[str], Context]:
     """Resolve root, configuration, baseline and context for scan/review.
 
     Args:
-        args: Parsed arguments (``path``, ``baseline``).
+        args: Parsed arguments (``path``, ``baseline``, optional ``now``).
 
     Returns:
         ``(root, config, baseline, context)``.
 
     Raises:
-        ConfigError: For a missing directory, invalid config, baseline or clock.
+        ConfigError: For a missing directory, invalid config, policy, baseline or clock.
     """
     root = Path(args.path)
     if not root.is_dir():
         raise ConfigError(f"--path {args.path!r} is not a directory")
-    cfg = load_config(root)
+    cfg = load_config(root, os.environ)
     baseline = load_baseline(root) if args.baseline == "use" else frozenset()
-    return root, cfg, baseline, make_context(root, os.environ)
+    return root, cfg, baseline, make_context(root, os.environ, args)
 
 
 def _baseline_written(args: argparse.Namespace, out: TextIO, root: Path, report: Report) -> int:
@@ -437,16 +475,18 @@ def _baseline_written(args: argparse.Namespace, out: TextIO, root: Path, report:
     """
     path = write_baseline(root, report.findings)
     count = len({f.fingerprint() for f in report.findings})
-    if (getattr(args, "format", None) or "md") == "json":
-        result = {"baseline": path.as_posix(), "fingerprints": count}
-        out.write(to_json(envelope(args.command, result)) + "\n")
-    else:
-        out.write(f"Wrote {count} fingerprint(s) to {path.as_posix()}\n")
+    emit(
+        out,
+        command=args.command,
+        fmt=output_format(args, "md"),
+        result={"baseline": path.as_posix(), "fingerprints": count},
+        text=f"Wrote {count} fingerprint(s) to {path.as_posix()}\n",
+    )
     return 0
 
 
 def _run_scan(args: argparse.Namespace, out: TextIO) -> int:
-    """Handle ``pa.py scan``.
+    """Handle ``pa scan``.
 
     Args:
         args: Parsed arguments.
@@ -481,7 +521,7 @@ def _run_scan(args: argparse.Namespace, out: TextIO) -> int:
 
 
 def _run_review(args: argparse.Namespace, out: TextIO) -> int:
-    """Handle ``pa.py review``.
+    """Handle ``pa review``.
 
     Args:
         args: Parsed arguments.
@@ -531,6 +571,7 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
     """
     scan = sub.add_parser(
         "scan",
+        parents=[common_parent()],
         help="run selected analyzers and list findings",
         description="Run analyzers (all by default) and print findings. "
         f"Analyzers: all, {', '.join(ANALYZER_MODULES)}.",
@@ -540,9 +581,10 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
     scan.set_defaults(func=_run_scan)
     rev = sub.add_parser(
         "review",
-        help="full review: all analyzers + evolution stage + journey; writes the cache",
+        parents=[common_parent()],
+        help="full review: all analyzers + evolution stage + journey; caches the result",
         description="Run every analyzer, attach the evolution stage and journey status, "
-        f"and write {CACHE_PATH}.",
+        "and cache the report in the plugin data directory.",
     )
     rev.add_argument("--out", help="also write architecture-review.md/.json into this directory")
     _common(rev, "none")

@@ -44,6 +44,11 @@ REF_FORMAT = (
 )
 
 _GIT_CONFIG_OVERRIDES = (
+    # Repository-controlled config must not run code or change output (R4 hardening):
+    "-c",
+    "core.fsmonitor=",
+    "-c",
+    "core.hooksPath=/dev/null",
     "-c",
     "core.quotepath=off",
     "-c",
@@ -51,6 +56,7 @@ _GIT_CONFIG_OVERRIDES = (
     "-c",
     "color.ui=never",
 )
+_CREATE_NO_WINDOW = 0x08000000  # subprocess.CREATE_NO_WINDOW, defined only on Windows
 _HEADER_FIELDS = 6
 _REF_FIELDS = 5
 _STDERR_LIMIT = 300
@@ -124,22 +130,33 @@ Spawn = Callable[..., Any]
 """Signature-compatible stand-in for :func:`subprocess.run` (injected in tests)."""
 
 
-def make_runner(root: Path, timeout_s: float = 20.0, *, spawn: Spawn = subprocess.run) -> GitRunner:
+def make_runner(
+    root: Path,
+    timeout_s: float = 20.0,
+    *,
+    spawn: Spawn = subprocess.run,
+    is_windows: bool | None = None,
+) -> GitRunner:
     """Build the production :data:`GitRunner` for a repository.
 
-    The runner executes ``git -C <root> -c ... <args>`` as an argv list (never a shell),
-    with prompts and optional locks disabled, a timeout, and stdout decoded as UTF-8 with
-    replacement. A leading ``"git"`` in ``args`` is tolerated and dropped.
+    The runner executes ``git -C <root> -c core.fsmonitor= -c core.hooksPath=/dev/null
+    -c core.quotepath=off ... <args>`` as an argv list (never a shell) with stdin from
+    ``DEVNULL``, prompts and optional locks disabled, a timeout, stdout decoded as UTF-8
+    with replacement, and no console window on Windows. A leading ``"git"`` in ``args``
+    is tolerated and dropped.
 
     Args:
         root: Repository directory.
         timeout_s: Per-call timeout in seconds.
         spawn: Process launcher, :func:`subprocess.run` by default.
+        is_windows: Platform override (defaults to ``os.name == "nt"``).
 
     Returns:
         A runner raising :class:`GitError` on failure.
     """
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+    windows = os.name == "nt" if is_windows is None else is_windows
+    extra: dict[str, Any] = {"creationflags": _CREATE_NO_WINDOW} if windows else {}
 
     def run(args: Sequence[str]) -> str:
         argv = list(args[1:] if args and args[0] == "git" else args)
@@ -152,6 +169,7 @@ def make_runner(root: Path, timeout_s: float = 20.0, *, spawn: Spawn = subproces
                 check=False,
                 stdin=subprocess.DEVNULL,
                 env=env,
+                **extra,
             )
         except FileNotFoundError as exc:
             raise GitError("git is not installed or not on PATH") from exc
@@ -479,6 +497,25 @@ def branches(run: GitRunner, *, remote: bool = False) -> tuple[Ref, ...]:
     """
     namespace = "refs/remotes" if remote else "refs/heads"
     return parse_refs(run(["for-each-ref", REF_FORMAT, namespace]))
+
+
+def ls_files(run: GitRunner) -> tuple[str, ...]:
+    """List tracked plus untracked-but-not-ignored files (``git ls-files -z -co``).
+
+    Paths are relative to the runner's directory, use ``/`` and are NUL-separated by git,
+    so names with spaces, quotes or newlines survive intact.
+
+    Args:
+        run: Git runner.
+
+    Returns:
+        Paths in git's order (duplicates removed).
+
+    Raises:
+        GitError: When git fails or the directory is not a work tree.
+    """
+    output = run(["ls-files", "-z", "-co", "--exclude-standard"])
+    return tuple(dict.fromkeys(p for p in output.split("\0") if p))
 
 
 def merge_commits(commits: Sequence[Commit]) -> tuple[Commit, ...]:

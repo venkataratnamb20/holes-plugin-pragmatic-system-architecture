@@ -1,38 +1,75 @@
-"""Fast, immutable repository snapshot with lazy, bounded, cached reads.
+r"""Repository snapshot: fast listing plus a bounded, safe, lazily-read text source.
 
-:func:`snapshot` walks the tree once with :func:`os.scandir` (iterative, sorted, so the
-result is deterministic), prunes ignored directories before descending, skips symlinks,
-files larger than :data:`MAX_FILE_BYTES` and binaries, and records only metadata. File
-contents are read on demand through :meth:`RepoSnapshot.read`, which caches decoded text
-under a character budget (least-recently-used eviction) so 50k-file repositories stay
-cheap in time and memory.
+:func:`snapshot` lists files once and records only metadata:
+
+* inside a git work tree it asks ``git ls-files -z -co --exclude-standard`` (honours
+  ``.gitignore``; paths sorted before truncation), otherwise it walks with
+  :func:`os.scandir` (iterative, sorted, pruning ignored directories before descending);
+* :data:`DEFAULT_IGNORED_DIRS` and ``ignore_globs`` apply to both listings;
+* symlinks, FIFOs, sockets and devices are skipped, as are files over
+  :data:`MAX_FILE_BYTES` and binaries.
+
+Contents are read on demand through a :class:`TextSource`. :class:`DiskSource` never
+follows a symlink out of the root, never opens a non-regular file (a FIFO would hang a
+hook), decodes UTF-8 (UTF-16 with a BOM) with replacement and keeps a byte-bounded LRU
+cache. :func:`snapshot_from_texts` builds an in-memory snapshot for tests.
 
 Binary detection is two-tiered for speed: files with a recognised source language are
 trusted to be text (``read`` still returns ``""`` for NUL-containing content), files with
 well-known binary extensions are skipped without opening them, and every other file is
-sniffed for a NUL byte in its first 8 KiB (UTF-16 files with a BOM count as text).
+sniffed for a NUL byte in its first 8 KiB.
 
-Glob semantics (:func:`match_glob`) follow ``.gitignore`` intuition: ``*`` and ``?`` stay
-within one path segment, ``**`` spans segments, a pattern without ``/`` matches the base
-name anywhere, and a pattern with ``/`` is anchored at the repository root.
+Glob semantics live in :mod:`pragmatic_arch.core.globs` (re-exported here).
 
 Examples:
-    >>> detect_language("services/api/Dockerfile.prod")
-    'dockerfile'
-    >>> match_glob("src/modules/billing/api.py", "src/modules/*/api.py")
-    True
+    >>> snap = snapshot_from_texts({"src/app.py": "print(1)\n"})
+    >>> [f.language for f in snap.files], snap.read("src/app.py")
+    (['python'], 'print(1)\n')
 """
 
 from __future__ import annotations
 
 import codecs
+import ntpath
 import os
+import posixpath
 import re
+import stat
 from collections import Counter, OrderedDict
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from functools import cached_property, lru_cache
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path, PurePosixPath
+from typing import Literal, Protocol, cast
+
+from pragmatic_arch.core.gitio import GitError, GitRunner, ls_files, make_runner
+from pragmatic_arch.core.globs import (
+    compile_glob,
+    match_glob,
+    match_path_or_parent,
+    normalise,
+)
+
+path_matches_any = match_path_or_parent
+"""Backward-compatible alias of :func:`pragmatic_arch.core.globs.match_path_or_parent`."""
+
+__all__ = [
+    "DEFAULT_CACHE_BYTES",
+    "DEFAULT_IGNORED_DIRS",
+    "LANGUAGES",
+    "MAX_FILE_BYTES",
+    "DiskSource",
+    "MemorySource",
+    "RepoSnapshot",
+    "SourceFile",
+    "TextSource",
+    "detect_language",
+    "match_glob",
+    "path_matches_any",
+    "rel_posix",
+    "snapshot",
+    "snapshot_from_texts",
+]
 
 DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
     {
@@ -96,8 +133,8 @@ LANGUAGES: frozenset[str] = frozenset(
 MAX_FILE_BYTES = 1_048_576
 """Files larger than this (1 MiB) are excluded from snapshots and never read."""
 
-CACHE_BUDGET_CHARS = 64_000_000
-"""Upper bound on decoded characters kept in one snapshot's read cache."""
+DEFAULT_CACHE_BYTES = 64 << 20
+"""Default byte budget of one snapshot's read cache."""
 
 _SNIFF_BYTES = 8192
 
@@ -223,136 +260,6 @@ def detect_language(path: str) -> str:
     return by_extension or "other"
 
 
-def _normalise(path: str) -> str:
-    r"""Normalise a user-supplied relative path or pattern to POSIX form.
-
-    Args:
-        path: Path such as ``./src\a.py`` or ``/legacy/**``.
-
-    Returns:
-        ``src/a.py`` style text without a leading ``./`` or ``/``.
-    """
-    text = path.replace("\\", "/")
-    while text.startswith("./"):
-        text = text[2:]
-    return text.lstrip("/")
-
-
-def _char_class(body: str) -> str | None:
-    """Translate the body of a ``[...]`` glob class into a safe regex class.
-
-    Every character is escaped; ``a-z`` stays a range only when it is ascending, and
-    negated classes never match ``/`` so they stay inside one path segment.
-
-    Args:
-        body: Text between the brackets (``!`` prefix means negation).
-
-    Returns:
-        Regex character class, or ``None`` when the class is empty (then ``[`` is literal).
-    """
-    negate = body.startswith("!")
-    chars = body[1:] if negate else body
-    if not chars:
-        return None
-    parts, i = [], 0
-    while i < len(chars):
-        if i + 2 < len(chars) and chars[i + 1] == "-" and chars[i] <= chars[i + 2]:
-            parts.append(f"{re.escape(chars[i])}-{re.escape(chars[i + 2])}")
-            i += 3
-        else:
-            parts.append(re.escape(chars[i]))
-            i += 1
-    return ("[^/" if negate else "[") + "".join(parts) + "]"
-
-
-def _translate(pattern: str) -> str:
-    """Translate one glob into a regular-expression body.
-
-    Args:
-        pattern: Normalised glob.
-
-    Returns:
-        Regex source (without anchors).
-    """
-    out, i = [], 0
-    while i < len(pattern):
-        char = pattern[i]
-        if pattern.startswith("**/", i):
-            out.append("(?:.*/)?")
-            i += 3
-        elif pattern.startswith("**", i):
-            out.append(".*")
-            i += 2
-        elif char == "*":
-            out.append("[^/]*")
-            i += 1
-        elif char == "?":
-            out.append("[^/]")
-            i += 1
-        elif char == "[" and "]" in pattern[i + 2 :]:
-            end = pattern.index("]", i + 2)
-            klass = _char_class(pattern[i + 1 : end])
-            out.append(klass or re.escape(char))
-            i = end + 1 if klass else i + 1
-        else:
-            out.append(re.escape(char))
-            i += 1
-    return "".join(out)
-
-
-@lru_cache(maxsize=2048)
-def _compile_glob(pattern: str) -> re.Pattern[str]:
-    """Compile a glob with base-name or root-anchored semantics.
-
-    Args:
-        pattern: Glob as written by the user.
-
-    Returns:
-        Compiled, fully anchored regular expression.
-    """
-    text = _normalise(pattern)
-    if text.endswith("/"):
-        text += "**"
-    # Repeated ``**`` segments add nothing but nested backtracking: collapse them.
-    text = re.sub(r"(?:\*\*/)+\*\*(?=/|$)", "**", re.sub(r"(?:\*\*/){2,}", "**/", text))
-    prefix = "^" if "/" in text else "^(?:.*/)?"
-    return re.compile(prefix + _translate(text) + "$")
-
-
-def match_glob(path: str, pattern: str) -> bool:
-    """Match a repository-relative path against one glob.
-
-    Args:
-        path: POSIX (or Windows) relative path.
-        pattern: Glob (see module docstring for semantics).
-
-    Returns:
-        ``True`` on a match.
-    """
-    return bool(_compile_glob(pattern).match(_normalise(path)))
-
-
-def path_matches_any(path: str, patterns: Iterable[str]) -> bool:
-    """Tell whether a path or any of its ancestor directories matches any glob.
-
-    This gives ``ignore_paths`` the intuitive ``.gitignore`` meaning: ignoring a
-    directory ignores everything below it.
-
-    Args:
-        path: Repository-relative path.
-        patterns: Globs.
-
-    Returns:
-        ``True`` when the path or an ancestor matches.
-    """
-    globs = tuple(patterns)
-    if not globs:
-        return False
-    parts = _normalise(path).split("/")
-    prefixes = ["/".join(parts[: i + 1]) for i in range(len(parts))]
-    return any(match_glob(prefix, glob) for prefix in prefixes for glob in globs)
-
-
 @dataclass(frozen=True)
 class SourceFile:
     """Metadata of one file in a snapshot.
@@ -368,6 +275,18 @@ class SourceFile:
     size: int
 
 
+class TextSource(Protocol):
+    """Where a snapshot's file contents come from (disk, memory, a VCS revision...)."""
+
+    def read(self, path: str) -> str:
+        """Return a file's text, or ``""`` when missing, binary, too big or unsafe.
+
+        Args:
+            path: Repository-relative path.
+        """
+        ...
+
+
 def _decode(data: bytes) -> str:
     """Decode file bytes, treating NUL-containing content as binary.
 
@@ -381,95 +300,162 @@ def _decode(data: bytes) -> str:
         return data.decode("utf-16", "replace")
     if b"\x00" in data[:_SNIFF_BYTES]:
         return ""
-    return data.decode("utf-8", "replace").removeprefix("﻿")
+    return data.decode("utf-8", "replace").removeprefix("\ufeff")
 
 
-def _read_text(root: Path, rel: str) -> str:
-    """Read and decode one file below ``root`` without ever raising.
+def _within(path: str, root: str) -> bool:
+    """Tell whether a resolved path lies inside a resolved root.
 
     Args:
-        root: Repository root.
-        rel: Normalised relative path.
+        path: Resolved, case-normalised path.
+        root: Resolved, case-normalised root.
 
     Returns:
-        The text, or ``""`` when the path escapes the root, is unreadable, too large
-        or binary.
+        ``True`` for the root itself or anything below it.
     """
-    if not rel or ".." in PurePosixPath(rel).parts:
-        return ""
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _read_regular(path: str) -> bytes | None:
+    """Read a regular file without ever blocking on FIFOs or devices.
+
+    The file is opened non-blocking and checked with ``fstat`` on the open descriptor,
+    so a FIFO swapped in after listing cannot hang the caller.
+
+    Args:
+        path: Absolute path.
+
+    Returns:
+        Up to ``MAX_FILE_BYTES + 1`` bytes, or ``None`` for non-regular or unreadable files.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
-        with (root / rel).open("rb") as handle:
-            data = handle.read(MAX_FILE_BYTES + 1)
+        fd = os.open(path, flags)
     except OSError:
-        return ""
-    return "" if len(data) > MAX_FILE_BYTES else _decode(data)
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read(MAX_FILE_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
-class _TextCache:
-    """Least-recently-used text cache bounded by :data:`CACHE_BUDGET_CHARS` characters.
+class DiskSource:
+    """Reads files below a root with a byte-bounded LRU cache (lazy proxy over disk).
 
-    A tiny mutable helper owned by one snapshot; it keeps a running size so inserts
-    stay O(1) amortised even for tens of thousands of files.
+    Paths escaping the root (``..``, absolute paths, symlinks resolving outside) read as
+    ``""``; so do non-regular, oversized, binary and unreadable files.
     """
 
-    def __init__(self) -> None:
-        """Create an empty cache."""
-        self._entries: OrderedDict[str, str] = OrderedDict()
-        self._chars = 0
-
-    def get(self, key: str) -> str | None:
-        """Return a cached text and mark it recently used.
+    def __init__(self, root: Path, *, cache_bytes: int = DEFAULT_CACHE_BYTES) -> None:
+        """Create a source.
 
         Args:
-            key: Normalised path.
+            root: Repository root.
+            cache_bytes: Maximum raw bytes kept in the cache.
+        """
+        self.root = Path(root)
+        self.cache_bytes = cache_bytes
+        self._real_root = os.path.normcase(os.path.realpath(self.root))
+        self._entries: OrderedDict[str, tuple[str, int]] = OrderedDict()
+        self._bytes = 0
+
+    def _load(self, key: str) -> tuple[str, int]:
+        """Read and decode one file safely.
+
+        Args:
+            key: Normalised relative path.
 
         Returns:
-            The text, or ``None`` when not cached.
+            ``(text, raw byte count)``.
         """
-        text = self._entries.get(key)
-        if text is not None:
-            self._entries.move_to_end(key)
-        return text
+        real = os.path.realpath(self.root / key)
+        if not _within(os.path.normcase(real), self._real_root):
+            return "", 0
+        data = _read_regular(real)
+        if data is None or len(data) > MAX_FILE_BYTES:
+            return "", 0
+        return _decode(data), len(data)
 
-    def put(self, key: str, text: str) -> None:
-        """Insert a text, evicting the least recently used entries over budget.
+    def read(self, path: str) -> str:
+        """Return a file's text, reading it at most once while it stays cached.
 
         Args:
-            key: Normalised path (not yet cached).
-            text: Decoded content.
+            path: Repository-relative path.
+
+        Returns:
+            The decoded text or ``""``.
         """
-        self._entries[key] = text
-        self._chars += len(text)
-        while self._chars > CACHE_BUDGET_CHARS and len(self._entries) > 1:
-            _, evicted = self._entries.popitem(last=False)
-            self._chars -= len(evicted)
+        key = normalise(path)
+        if not key or ".." in PurePosixPath(key).parts:
+            return ""
+        hit = self._entries.get(key)
+        if hit is not None:
+            self._entries.move_to_end(key)
+            return hit[0]
+        text, size = self._load(key)
+        self._entries[key] = (text, size)
+        self._bytes += size
+        while self._bytes > self.cache_bytes and len(self._entries) > 1:
+            _, (_, evicted) = self._entries.popitem(last=False)
+            self._bytes -= evicted
+        return text
+
+
+class MemorySource:
+    """In-memory :class:`TextSource` (tests, hook payloads, virtual files)."""
+
+    def __init__(self, texts: Mapping[str, str]) -> None:
+        """Store the texts.
+
+        Args:
+            texts: Relative path to content.
+        """
+        self._texts = {normalise(k): v for k, v in texts.items()}
+
+    def read(self, path: str) -> str:
+        """Return the stored text.
+
+        Args:
+            path: Relative path.
+
+        Returns:
+            The text, or ``""`` when unknown.
+        """
+        return self._texts.get(normalise(path), "")
 
 
 @dataclass(frozen=True)
 class RepoSnapshot:
-    """Immutable listing of a repository plus a lazy text cache.
+    """Immutable listing of a repository plus the source its texts are read from.
 
     Attributes:
         root: Repository root directory.
         files: Files sorted by path.
-        truncated: ``True`` when the walk stopped at ``max_files``.
-        errors: Directories that could not be listed.
+        source: Text source (a :class:`DiskSource` on ``root`` when omitted).
+        truncated: ``True`` when the listing stopped at ``max_files``.
+        errors: Problems met while listing (unreadable directories...).
     """
 
     root: Path
     files: tuple[SourceFile, ...]
+    source: TextSource | None = field(default=None, compare=False, repr=False)
     truncated: bool = False
     errors: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Default the text source to the disk below ``root``."""
+        if self.source is None:
+            object.__setattr__(self, "source", DiskSource(self.root))
 
     @cached_property
     def _index(self) -> dict[str, SourceFile]:
         """Path to file metadata."""
         return {f.path: f for f in self.files}
-
-    @cached_property
-    def _cache(self) -> _TextCache:
-        """LRU cache of decoded file contents."""
-        return _TextCache()
 
     @cached_property
     def paths(self) -> frozenset[str]:
@@ -498,7 +484,7 @@ class RepoSnapshot:
         Returns:
             ``True`` when listed.
         """
-        return _normalise(path) in self._index
+        return normalise(path) in self._index
 
     def file(self, path: str) -> SourceFile | None:
         """Look up file metadata.
@@ -509,7 +495,7 @@ class RepoSnapshot:
         Returns:
             The metadata, or ``None`` when not listed.
         """
-        return self._index.get(_normalise(path))
+        return self._index.get(normalise(path))
 
     def by_language(self, *langs: str) -> tuple[SourceFile, ...]:
         """Select files written in any of the given languages.
@@ -524,7 +510,7 @@ class RepoSnapshot:
         return tuple(f for f in self.files if f.language in wanted)
 
     def glob(self, pattern: str) -> tuple[SourceFile, ...]:
-        """Select files whose path matches a glob (see :func:`match_glob`).
+        """Select files whose path matches a glob (see :mod:`pragmatic_arch.core.globs`).
 
         Args:
             pattern: Glob such as ``**/*.py`` or ``Dockerfile``.
@@ -532,29 +518,41 @@ class RepoSnapshot:
         Returns:
             Matching files in path order.
         """
-        regex = _compile_glob(pattern)
+        regex = compile_glob(pattern)
         return tuple(f for f in self.files if regex.match(f.path))
 
     def read(self, path: str) -> str:
-        """Return a file's text, reading it at most once while it stays cached.
-
-        Decoding uses UTF-8 with replacement (UTF-16 when a BOM is present); a UTF-8
-        BOM is dropped. Paths outside the root, unreadable, binary or oversized files
-        yield ``""``. Unlisted paths below the root may also be read.
+        """Return a file's text through the snapshot's source.
 
         Args:
-            path: Relative path.
+            path: Relative path (listed or not).
 
         Returns:
             The decoded text or ``""``.
         """
-        key = _normalise(path)
-        cached = self._cache.get(key)
-        if cached is not None:
-            return cached
-        text = _read_text(self.root, key)
-        self._cache.put(key, text)
-        return text
+        return cast(TextSource, self.source).read(path)
+
+
+def snapshot_from_texts(
+    files: Mapping[str, str], *, root: Path = Path("/in-memory")
+) -> RepoSnapshot:
+    """Build an in-memory snapshot (no disk access; for tests and virtual inputs).
+
+    Args:
+        files: Relative path to text.
+        root: Nominal root reported by the snapshot.
+
+    Returns:
+        A snapshot whose files are sorted and whose reads come from ``files``.
+    """
+    entries = sorted(
+        (
+            SourceFile(normalise(p), detect_language(p), len(t.encode("utf-8")))
+            for p, t in files.items()
+        ),
+        key=lambda f: f.path,
+    )
+    return RepoSnapshot(Path(root), tuple(entries), MemorySource(files))
 
 
 def _kind(entry: os.DirEntry[str]) -> str:
@@ -564,7 +562,7 @@ def _kind(entry: os.DirEntry[str]) -> str:
         entry: Entry from :func:`os.scandir`.
 
     Returns:
-        ``"dir"``, ``"file"`` or ``"skip"`` (symlinks, specials, unreadable entries).
+        ``"dir"``, ``"file"`` (regular files only) or ``"skip"``.
     """
     try:
         if entry.is_symlink():
@@ -591,6 +589,22 @@ def _size(entry: os.DirEntry[str]) -> int | None:
         return None
 
 
+def _regular_size(path: Path) -> int | None:
+    """``lstat`` a listed path: size of a regular file, else ``None``.
+
+    Args:
+        path: Absolute path.
+
+    Returns:
+        Size in bytes, or ``None`` for symlinks, FIFOs, devices, directories or errors.
+    """
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    return info.st_size if stat.S_ISREG(info.st_mode) else None
+
+
 def _looks_binary(path: Path) -> bool:
     """Sniff the first 8 KiB for a NUL byte (UTF-16 with BOM counts as text).
 
@@ -600,36 +614,32 @@ def _looks_binary(path: Path) -> bool:
     Returns:
         ``True`` for binary or unreadable files.
     """
-    try:
-        with path.open("rb") as handle:
-            head = handle.read(_SNIFF_BYTES)
-    except OSError:
+    data = _read_regular(str(path))
+    if data is None:
         return True
+    head = data[:_SNIFF_BYTES]
     if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return False
     return b"\x00" in head
 
 
-def _source_file(entry: os.DirEntry[str], rel: str, globs: Sequence[str]) -> SourceFile | None:
-    """Turn a file entry into metadata unless it must be skipped.
+def _classify(base: Path, rel: str, size: int | None) -> SourceFile | None:
+    """Turn a listed regular file into metadata unless it must be skipped.
 
     Args:
-        entry: File entry.
-        rel: Its repository-relative path.
-        globs: Ignore globs.
+        base: Repository root.
+        rel: Repository-relative POSIX path.
+        size: Size in bytes, or ``None`` when not a readable regular file.
 
     Returns:
-        Metadata, or ``None`` for ignored, oversized or binary files.
+        Metadata, or ``None`` for oversized or binary files.
     """
-    if globs and path_matches_any(rel, globs):
-        return None
-    size = _size(entry)
     if size is None or size > MAX_FILE_BYTES:
         return None
     language = detect_language(rel)
     if language == "other":
-        suffix = os.path.splitext(entry.name)[1].lower()  # noqa: PTH122 - str, no Path churn
-        if suffix in _BINARY_EXTENSIONS or _looks_binary(Path(entry.path)):
+        suffix = PurePosixPath(rel).suffix.lower()
+        if suffix in _BINARY_EXTENSIONS or _looks_binary(base / rel):
             return None
     return SourceFile(rel, language, size)
 
@@ -648,25 +658,30 @@ def _prune(name: str, rel: str, globs: Sequence[str]) -> bool:
     if name in DEFAULT_IGNORED_DIRS:
         return True
     return bool(globs) and (
-        path_matches_any(rel, globs) or any(match_glob(rel + "/", g) for g in globs)
+        match_path_or_parent(rel, globs) or any(match_glob(rel + "/", g) for g in globs)
     )
 
 
-def snapshot(
-    root: Path, *, ignore_globs: Sequence[str] = (), max_files: int = 50_000
-) -> RepoSnapshot:
-    """Walk a repository once and capture file metadata.
+@dataclass(frozen=True)
+class _Listing:
+    """Result of one listing strategy."""
+
+    files: tuple[SourceFile, ...]
+    truncated: bool
+    errors: tuple[str, ...]
+
+
+def _walk(base: Path, globs: Sequence[str], max_files: int) -> _Listing:
+    """List files with ``os.scandir`` (deterministic depth-first, sorted entries).
 
     Args:
-        root: Repository root.
-        ignore_globs: Extra ignore globs (typically ``Config.ignore_paths``).
-        max_files: Stop after this many files (``truncated`` is then ``True``).
+        base: Repository root.
+        globs: Ignore globs.
+        max_files: Maximum number of files.
 
     Returns:
-        The snapshot; unreadable directories are listed in ``errors``.
+        The listing.
     """
-    base = Path(root)
-    globs = tuple(ignore_globs)
     files: list[SourceFile] = []
     errors: list[str] = []
     stack = [""]
@@ -685,8 +700,8 @@ def snapshot(
             kind = _kind(entry)
             if kind == "dir" and not _prune(entry.name, rel, globs):
                 subdirs.append(rel)
-            elif kind == "file":
-                found = _source_file(entry, rel, globs)
+            elif kind == "file" and not (globs and match_path_or_parent(rel, globs)):
+                found = _classify(base, rel, _size(entry))
                 if found is not None:
                     files.append(found)
                     truncated = len(files) > max_files
@@ -694,5 +709,123 @@ def snapshot(
                         files.pop()
                         break
         stack.extend(reversed(subdirs))
-    files.sort(key=lambda f: f.path)
-    return RepoSnapshot(base, tuple(files), truncated, tuple(errors))
+    return _Listing(tuple(sorted(files, key=lambda f: f.path)), truncated, tuple(errors))
+
+
+def _from_git(base: Path, run: GitRunner, globs: Sequence[str], max_files: int) -> _Listing:
+    """List files with ``git ls-files`` (sorted before truncation).
+
+    Args:
+        base: Repository root.
+        run: Git runner rooted at ``base``.
+        globs: Ignore globs.
+        max_files: Maximum number of files.
+
+    Returns:
+        The listing.
+
+    Raises:
+        GitError: When ``base`` is not inside a work tree or git fails.
+    """
+    files: list[SourceFile] = []
+    for rel in sorted(ls_files(run)):
+        directories = rel.split("/")[:-1]
+        if DEFAULT_IGNORED_DIRS.intersection(directories) or ".." in directories:
+            continue
+        if globs and match_path_or_parent(rel, globs):
+            continue
+        found = _classify(base, rel, _regular_size(base / rel))
+        if found is not None:
+            files.append(found)
+    return _Listing(tuple(files[:max_files]), len(files) > max_files, ())
+
+
+GitChoice = GitRunner | Literal["auto"] | None
+
+
+def _has_git_marker(base: Path) -> bool:
+    """Cheaply tell whether ``base`` may be inside a git work tree (no process spawn).
+
+    Args:
+        base: Directory.
+
+    Returns:
+        ``True`` when ``base`` or an ancestor contains a ``.git`` entry.
+    """
+    resolved = base.resolve()
+    return any((candidate / ".git").exists() for candidate in (resolved, *resolved.parents))
+
+
+def snapshot(
+    root: Path,
+    *,
+    ignore_globs: Sequence[str] = (),
+    max_files: int = 50_000,
+    cache_bytes: int = DEFAULT_CACHE_BYTES,
+    git: GitChoice = "auto",
+) -> RepoSnapshot:
+    """List a repository once and capture file metadata.
+
+    Args:
+        root: Repository root.
+        ignore_globs: Extra ignore globs (typically ``Config.ignore_paths``).
+        max_files: Stop after this many files (``truncated`` is then ``True``).
+        cache_bytes: Byte budget of the read cache.
+        git: ``"auto"`` tries ``git ls-files`` and falls back to a directory walk,
+            ``None`` always walks, a runner forces that runner.
+
+    Returns:
+        The snapshot; listing problems are recorded in ``errors``.
+    """
+    base = Path(root)
+    globs = tuple(ignore_globs)
+    run = (make_runner(base) if _has_git_marker(base) else None) if git == "auto" else git
+    listing: _Listing | None = None
+    if run is not None and base.is_dir():
+        try:
+            listing = _from_git(base, run, globs, max_files)
+        except GitError:
+            listing = None
+    if listing is None:
+        listing = _walk(base, globs, max_files)
+    return RepoSnapshot(
+        base,
+        listing.files,
+        DiskSource(base, cache_bytes=cache_bytes),
+        listing.truncated,
+        listing.errors,
+    )
+
+
+def rel_posix(root: Path | str, file_path: str, *, is_windows: bool | None = None) -> str | None:
+    r"""Express a (possibly absolute) file path relative to a root, in POSIX form.
+
+    Both paths are resolved (symlinks, ``/private/var`` vs ``/var``, ``C:/`` vs ``C:\``)
+    and compared case-insensitively on Windows.
+
+    Args:
+        root: Repository root.
+        file_path: Absolute path, or a path relative to ``root``.
+        is_windows: Platform override (defaults to ``os.name == "nt"``).
+
+    Returns:
+        ``src/a.py`` style path, or ``None`` when the path is the root itself or lies
+        outside it.
+
+    Examples:
+        >>> rel_posix("/repo", "/repo/src/a.py", is_windows=False)
+        'src/a.py'
+        >>> rel_posix("C:\\repo", "c:/Repo/src/a.py", is_windows=True)
+        'src/a.py'
+    """
+    windows = os.name == "nt" if is_windows is None else is_windows
+    mod = ntpath if windows else posixpath
+    native = windows == (os.name == "nt")
+    resolve: Callable[[str], str] = os.path.realpath if native else mod.abspath
+    base = resolve(str(root))
+    full = resolve(mod.join(base, str(file_path)))
+    base_key, full_key = mod.normcase(base), mod.normcase(full)
+    sep = mod.sep
+    if full_key == base_key or not full_key.startswith(base_key.rstrip(sep) + sep):
+        return None
+    return full[len(base.rstrip(sep)) + 1 :].replace("\\", "/")

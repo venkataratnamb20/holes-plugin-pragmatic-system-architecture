@@ -21,6 +21,15 @@ MODULES = (
     "pragmatic_arch.core.render",
     "pragmatic_arch.core.registry",
     "pragmatic_arch.core.textutil",
+    "pragmatic_arch.core.version",
+    "pragmatic_arch.core.rules",
+    "pragmatic_arch.core.metrics",
+    "pragmatic_arch.core.globs",
+    "pragmatic_arch.core.paths",
+    "pragmatic_arch.core.policy",
+    "pragmatic_arch.core.artifacts",
+    "pragmatic_arch.core.facts",
+    "pragmatic_arch.core.clikit",
 )
 
 

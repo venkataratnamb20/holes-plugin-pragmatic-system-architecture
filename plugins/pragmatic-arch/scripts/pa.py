@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """pragmatic-arch command-line entry point.
 
-Run it with any interpreter >= 3.10 from any working directory::
+Commands, skills and hooks invoke it through the POSIX launcher, which picks a suitable
+interpreter (``python3``, ``python`` or ``py -3``)::
 
-    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pa.py" review --path .
+    sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" review --path .
+
+It also runs directly with any interpreter >= 3.10, from any working directory.
 
 The script puts its own directory first on ``sys.path`` (so the bundled, stdlib-only
 ``pragmatic_arch`` package is always the one imported) and delegates to

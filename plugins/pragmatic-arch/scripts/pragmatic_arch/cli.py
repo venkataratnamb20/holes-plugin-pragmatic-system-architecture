@@ -41,9 +41,20 @@ import types
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TextIO
 
-from pragmatic_arch import __version__
-from pragmatic_arch.core.config import ConfigError
-from pragmatic_arch.core.render import envelope, to_json
+from pragmatic_arch.core import clikit
+from pragmatic_arch.core.clikit import (
+    EXIT_FINDINGS,
+    EXIT_INTERRUPTED,
+    EXIT_OK,
+    EXIT_USAGE,
+    FORMAT_HELP,
+    FORMATS,
+    command_name,
+    ensure_utf8,
+    output_format,
+)
+from pragmatic_arch.core.errors import ConfigError
+from pragmatic_arch.core.version import __version__
 
 CLI_MODULES: tuple[str, ...] = (
     "pragmatic_arch.calc.cli",
@@ -62,10 +73,24 @@ HOOK_MODULE = "pragmatic_arch.hooks.runtime"
 """The only module imported for ``pa.py hook ...`` (keeps hooks fast and isolated)."""
 
 DEBUG_ENV = "PRAGMATIC_ARCH_DEBUG"
-FORMATS: tuple[str, ...] = ("text", "md", "json")
-EXIT_OK, EXIT_FINDINGS, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 130
+__all__ = [
+    "CLI_MODULES",
+    "DEBUG_ENV",
+    "EXIT_FINDINGS",
+    "EXIT_INTERRUPTED",
+    "EXIT_OK",
+    "EXIT_USAGE",
+    "FORMATS",
+    "HOOK_MODULE",
+    "build_parser",
+    "command_name",
+    "debug_enabled",
+    "emit",
+    "is_hook_invocation",
+    "main",
+    "output_format",
+]
 
-_FORMAT_HELP = "output format (default depends on the command: text or md)"
 _DESCRIPTION = (
     "pragmatic-arch: calculators, decision helpers, ADR tooling and repository analyzers "
     "for the 8-step method of Master Software Architecture by Maciej 'MJ' Jedrzejewski."
@@ -107,38 +132,13 @@ def is_hook_invocation(argv: Sequence[str]) -> bool:
     return False
 
 
-def output_format(args: argparse.Namespace, default: str) -> str:
-    """Resolve the output format for a handler.
-
-    Args:
-        args: Parsed arguments.
-        default: Format to use when ``--format`` was not given.
-
-    Returns:
-        ``text``, ``md`` or ``json``.
-    """
-    return getattr(args, "format", None) or default
-
-
-def command_name(args: argparse.Namespace) -> str:
-    """Return the full sub-command path, e.g. ``"sla downtime"``.
-
-    Args:
-        args: Parsed arguments.
-
-    Returns:
-        Space-separated canonical command names (empty at the root).
-    """
-    return str(getattr(args, "_pa_command", ""))
-
-
 def emit(
     args: argparse.Namespace,
     out: TextIO,
     result: object,
     views: Mapping[str, str] | None = None,
 ) -> None:
-    r"""Write a command result in the requested format.
+    r"""Write a command result in the requested format (legacy alias of ``clikit.emit``).
 
     ``views`` maps a format (``text``/``md``) to pre-rendered output; its first key is
     the command's default format. JSON output is always the standard envelope around
@@ -160,10 +160,7 @@ def emit(
     rendered = dict(views or {})
     fmt = output_format(args, next(iter(rendered), "json"))
     body = rendered.get(fmt) or next(iter(rendered.values()), None)
-    if fmt == "json" or body is None:
-        out.write(to_json(envelope(command_name(args), result)) + "\n")
-    else:
-        out.write(body)
+    clikit.emit(out, command=command_name(args), fmt=fmt, result=result, text=body)
 
 
 def _load(name: str, import_module: ImportModule, warn: Warn, debug: bool) -> Any:
@@ -238,10 +235,13 @@ def _decorate(parser: argparse.ArgumentParser, path: tuple[str, ...]) -> None:
             if id(child) in seen:  # aliases point at the same parser
                 continue
             seen.add(id(child))
-            if "--format" not in child._option_string_actions:
+            options = child._option_string_actions
+            if "--format" not in options:
                 child.add_argument(
-                    "--format", choices=FORMATS, default=argparse.SUPPRESS, help=_FORMAT_HELP
+                    "--format", choices=FORMATS, default=argparse.SUPPRESS, help=FORMAT_HELP
                 )
+            if "--now" not in options:
+                child.add_argument("--now", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
             _decorate(child, (*path, name))
 
 
@@ -268,7 +268,8 @@ def build_parser(
         description=_DESCRIPTION,
         epilog="Exit codes: 0 ok, 1 findings at/above --fail-on or lint failure, 2 usage/config.",
     )
-    parser.add_argument("--format", choices=FORMATS, default=None, help=_FORMAT_HELP)
+    parser.add_argument("--format", choices=FORMATS, default=None, help=FORMAT_HELP)
+    parser.add_argument("--now", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=f"pragmatic-arch {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="<command>", title="commands")
     for name in modules:
@@ -349,8 +350,8 @@ def main(
         Process exit status.
     """
     args_list = list(sys.argv[1:] if argv is None else argv)
-    out = sys.stdout if stdout is None else stdout
-    err = sys.stderr if stderr is None else stderr
+    out = ensure_utf8(sys.stdout if stdout is None else stdout)
+    err = ensure_utf8(sys.stderr if stderr is None else stderr)
     debug = debug_enabled(os.environ)
     hook = is_hook_invocation(args_list)
     # Hooks must stay silent and never block by accident: swallow diagnostics and turn

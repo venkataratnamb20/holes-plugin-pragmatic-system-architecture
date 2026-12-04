@@ -9,12 +9,15 @@ import pytest
 from pragmatic_arch.core.model import (
     CATEGORIES,
     CONFIDENCES,
+    SEVERITY_RANK,
     STEP_TITLES,
     AnalyzerResult,
     Finding,
     Location,
     Report,
     Severity,
+    at_least,
+    canonical_category,
     finding_sort_key,
     priority_key,
     severity_at_least,
@@ -60,7 +63,15 @@ def test_categories_contain_every_spec_category() -> None:
     }
     assert expected <= CATEGORIES
     assert isinstance(CATEGORIES, frozenset)
-    assert len(CATEGORIES) == 40
+    assert len(CATEGORIES) == 44
+    assert {
+        "release-strategy",
+        "missing-idempotency",
+        "change-coupling",
+        "password-storage",
+        "security-other",
+    } <= CATEGORIES
+    assert "deployment-strategy" not in CATEGORIES
 
 
 def test_step_titles_cover_steps_zero_to_eight() -> None:
@@ -174,3 +185,41 @@ def test_report_flattens_findings_and_errors() -> None:
     assert report.stage is None
     assert report.journey is None
     assert report.suppressed == 0
+
+
+def test_fingerprint_uses_key_to_separate_findings_in_one_file() -> None:
+    first = _finding(evidence="", key="orders")
+    second = _finding(evidence="", key="invoices")
+    assert first.fingerprint() != second.fingerprint()
+    assert (
+        first.fingerprint()
+        == _finding(evidence="", key="orders", location=Location("src/a.py", 99)).fingerprint()
+    )
+
+
+def test_fingerprint_ignores_crlf_and_is_pinned() -> None:
+    crlf = _finding(evidence="import b\r\n  # x")
+    lf = _finding(evidence="import b\n# x")
+    assert crlf.fingerprint() == lf.fingerprint()
+    # Pinned: the algorithm is a SemVer-major surface (sha1 of rule|path|key|evidence).
+    import hashlib
+
+    expected = hashlib.sha1(b"MOD-CYCLE|src/a.py||import b", usedforsecurity=False).hexdigest()
+    assert _finding().fingerprint() == expected
+
+
+def test_retired_category_alias_is_mapped() -> None:
+    assert canonical_category("deployment-strategy") == "release-strategy"
+    assert canonical_category("xss") == "xss"
+    assert _finding(category="deployment-strategy").category == "release-strategy"
+
+
+def test_finding_defaults_for_new_fields() -> None:
+    finding = _finding()
+    assert (finding.key, finding.added) == ("", False)
+
+
+def test_at_least_accepts_enums_and_values() -> None:
+    assert at_least("high", Severity.LOW)
+    assert not at_least(Severity.INFO, "low")
+    assert SEVERITY_RANK[Severity.MEDIUM] == 2

@@ -17,6 +17,7 @@ Examples:
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections.abc import Callable
 
@@ -27,7 +28,7 @@ _KEEP = 4
 _KEEP_MIN_LENGTH = 12  # shorter secrets are masked entirely: 4 chars would reveal too much
 _ELLIPSIS = "…"
 
-_MASKED = re.compile(r"[^*]{0,4}\*{4,}")
+_MASKED = re.compile(r".{0,4}\*{4,}", re.DOTALL)
 _REFERENCE = re.compile(
     r"""(?x)
     \$\{ | \{\{ | %\( | <[A-Za-z_]          # templating placeholders
@@ -304,5 +305,66 @@ def evidence_at(text: str, line: int, *, max_len: int = 160) -> str:
     Returns:
         The redacted, stripped and truncated line.
     """
-    window = line_text(text, line).strip()[: max(4 * max_len, 1024)]
+    return safe_evidence(line_text(text, line), max_len=max_len)
+
+
+def safe_evidence(text: str, *, max_len: int = 160) -> str:
+    """Make any snippet safe to show: stripped, clipped, redacted, then truncated.
+
+    The text is clipped to a window several times ``max_len`` wide before redaction
+    (bounding the cost on minified input); any secret visible in the final snippet still
+    lies wholly inside that window, so it is always masked.
+
+    Args:
+        text: Raw snippet.
+        max_len: Maximum length of the result.
+
+    Returns:
+        The redacted, truncated snippet.
+    """
+    window = text.strip()[: max(4 * max_len, 1024)]
     return truncate(redact(window), max_len)
+
+
+def line_index(text: str) -> Callable[[int], int]:
+    r"""Precompute line starts so many offsets map to lines in O(log n) each.
+
+    Args:
+        text: The full text.
+
+    Returns:
+        A function ``offset -> 1-based line`` (offsets are clamped like :func:`line_of`).
+
+    Examples:
+        >>> line_index("a\nb\nc")(4)
+        3
+    """
+    starts = [i for i, char in enumerate(text) if char == "\n"]
+    size = len(text)
+    return lambda offset: bisect.bisect_left(starts, min(max(offset, 0), size)) + 1
+
+
+_ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+")
+
+
+def sanitize_line(text: str, *, max_len: int = 200) -> str:
+    r"""Make repository-controlled text safe to show the model or a terminal.
+
+    Removes ANSI escape sequences, control and bidi characters, collapses whitespace,
+    redacts secrets and caps the length (Book Step 8: never trust input you did not
+    produce; R4 SessionStart hardening).
+
+    Args:
+        text: Untrusted text such as an ADR title or a finding message.
+        max_len: Maximum length of the result.
+
+    Returns:
+        A single printable line.
+
+    Examples:
+        >>> sanitize_line("\x1b[31mDrop\x1b[0m\ttables\n now")
+        'Drop tables now'
+    """
+    plain = _CONTROL.sub(" ", _ANSI.sub("", text[: 8 * max(max_len, 1)]))
+    return safe_evidence(" ".join(plain.split()), max_len=max_len)

@@ -7,7 +7,7 @@ import string
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pragmatic_arch.core.textutil import line_of, redact, tokens
+from pragmatic_arch.core.textutil import line_index, line_of, redact, sanitize_line, tokens
 
 _SECRET_ALPHABET = string.ascii_letters + string.digits
 _NULL_WORDS = {"None", "null", "NULL", "nil", "true", "false", "True", "False", "undefined"}
@@ -120,3 +120,18 @@ def test_redact_is_idempotent_on_adversarial_fragments(parts: list[str]) -> None
     text = "".join(parts)
     once = redact(text)
     assert redact(once) == once
+
+
+@given(text=st.text(max_size=300), offsets=st.lists(st.integers(-5, 320), max_size=20))
+def test_line_index_agrees_with_line_of(text: str, offsets: list[int]) -> None:
+    lookup = line_index(text)
+    assert [lookup(o) for o in offsets] == [line_of(text, o) for o in offsets]
+
+
+@given(text=st.text(max_size=400), max_len=st.integers(1, 120))
+def test_sanitize_line_is_single_printable_line(text: str, max_len: int) -> None:
+    out = sanitize_line(text, max_len=max_len)
+    assert len(out) <= max_len
+    assert "\n" not in out
+    assert "\x1b" not in out
+    assert all(ord(c) >= 32 for c in out)

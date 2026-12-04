@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import types
 from collections.abc import Callable
 from pathlib import Path
@@ -97,7 +98,7 @@ def test_scan_markdown_lists_findings_and_does_not_write_cache(project: Path) ->
     assert code == 0
     assert "# Architecture review" in out
     assert "`SEC-SQLI`" in out
-    assert not (project / review.CACHE_PATH).exists()
+    assert not review.cache_path(project, os.environ).exists()
 
 
 def test_scan_json_envelope_and_unavailable_analyzers(project: Path) -> None:
@@ -179,7 +180,8 @@ def test_review_writes_cache_and_outputs(project: Path, tmp_path: Path) -> None:
     assert code == 0
     assert "# Architecture review" in out
     assert "wrote" in err
-    cache = json.loads((project / review.CACHE_PATH).read_text(encoding="utf-8"))
+    cache = json.loads(review.cache_path(project, os.environ).read_text(encoding="utf-8"))
+    assert not (project / ".pragmatic-arch").exists()
     assert cache["summary"]["total"] == 2
     assert (out_dir / "architecture-review.md").exists()
     saved = json.loads((out_dir / "architecture-review.json").read_text(encoding="utf-8"))
@@ -200,3 +202,50 @@ def test_review_inline_suppression_and_disabled_rules(project: Path) -> None:
     result = json.loads(out)["result"]
     assert result["summary"]["total"] == 0
     assert result["suppressed"] == 2
+
+
+def test_hidden_now_flag_overrides_the_environment_clock(project: Path) -> None:
+    code, out, _ = _pa(
+        "review", "--path", str(project), "--format", "json", "--now", "2026-07-10T00:00:00Z"
+    )
+    assert code == 0
+    assert json.loads(out)["result"]["generated_at"] == "2026-07-10T00:00:00+00:00"
+    code, _, err = _pa("scan", "--path", str(project), "--now", "someday")
+    assert code == 2
+    assert "PRAGMATIC_ARCH_NOW" in err
+
+
+def test_invalid_org_policy_is_a_usage_error(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = tmp_path / "policy.json"
+    policy.write_text('{"min_security_block": "everything"}', encoding="utf-8")
+    monkeypatch.setenv("PRAGMATIC_ARCH_POLICY", str(policy))
+    code, _, err = _pa("scan", "--path", str(project))
+    assert code == 2
+    assert "min_security_block" in err
+
+
+def test_locked_rules_survive_disabled_rules(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = tmp_path / "policy.json"
+    policy.write_text('{"locked_rules": ["SEC-SQLI"]}', encoding="utf-8")
+    monkeypatch.setenv("PRAGMATIC_ARCH_POLICY", str(policy))
+    (project / ".pragmatic-arch.json").write_text('{"disabled_rules": ["SEC-*"]}', encoding="utf-8")
+    code, out, _ = _pa("--format", "json", "scan", "security", "--path", str(project))
+    findings = json.loads(out)["result"]["results"][0]["findings"]
+    assert code == 0
+    assert [f["rule_id"] for f in findings] == ["SEC-SQLI"]
+
+
+def test_review_of_a_real_git_repository_uses_the_git_listing(
+    git_repo: Callable[..., Path],
+) -> None:
+    root = git_repo({".gitignore": "generated/\n", "app/db.py": "cursor.execute(q)\n"})
+    (root / "generated").mkdir()
+    (root / "generated/out.py").write_text("cursor.execute(q)\n", encoding="utf-8")
+    code, out, _ = _pa("--format", "json", "scan", "security", "--path", str(root))
+    paths = [f["location"]["path"] for f in json.loads(out)["result"]["results"][0]["findings"]]
+    assert code == 0
+    assert paths == ["app/db.py"]

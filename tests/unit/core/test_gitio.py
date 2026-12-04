@@ -21,6 +21,7 @@ from pragmatic_arch.core.gitio import (
     format_refs,
     is_repo,
     log,
+    ls_files,
     make_runner,
     merge_commits,
     parse_log,
@@ -222,6 +223,27 @@ def test_make_runner_invokes_git_without_shell(tmp_path: Path) -> None:
     assert isinstance(env, dict)
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
+    for setting in ("core.fsmonitor=", "core.hooksPath=/dev/null", "core.quotepath=off"):
+        assert argv[argv.index(setting) - 1] == "-c"
+    assert seen["stdin"] == subprocess.DEVNULL
+    assert "creationflags" not in seen
+
+
+def test_make_runner_hides_console_windows_on_windows(tmp_path: Path) -> None:
+    seen: dict[str, object] = {}
+
+    def spawn(argv: Sequence[str], **kwargs: object) -> _Completed:
+        seen.update(kwargs)
+        return _Completed(0, b"")
+
+    make_runner(tmp_path, spawn=spawn, is_windows=True)(["status"])
+    assert seen["creationflags"] == 0x08000000
+
+
+def test_ls_files_splits_nul_separated_output(fake_git) -> None:
+    run = fake_git({"ls-files": "a.py\0dir/with space.py\0a.py\0new\nline.txt\0"})
+    assert ls_files(run) == ("a.py", "dir/with space.py", "new\nline.txt")
+    assert run.calls == [("ls-files", "-z", "-co", "--exclude-standard")]
 
 
 @pytest.mark.parametrize(

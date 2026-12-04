@@ -194,8 +194,9 @@ class _Subject:
 
 
 def _is_disabled(s: _Subject) -> bool:
-    """Tell whether the finding's rule is disabled in the configuration."""
-    return _disabled(s.finding.rule_id, s.cfg.disabled_rules)
+    """Tell whether the finding's rule is disabled (and not locked by policy)."""
+    rule_id = s.finding.rule_id
+    return _disabled(rule_id, s.cfg.disabled_rules) and not _disabled(rule_id, s.cfg.locked_rules)
 
 
 def _is_ignored_path(s: _Subject) -> bool:

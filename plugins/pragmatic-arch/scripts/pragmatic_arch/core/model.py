@@ -25,6 +25,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal
 
 
 class Severity(str, Enum):
@@ -46,15 +47,19 @@ class Severity(str, Enum):
         Returns:
             The numeric rank of the severity; larger means more severe.
         """
-        return _SEVERITY_RANK[self]
+        return SEVERITY_RANK[self]
 
 
-_SEVERITY_RANK: Mapping[Severity, int] = {
+SEVERITY_RANK: Mapping[Severity, int] = {
     Severity.HIGH: 3,
     Severity.MEDIUM: 2,
     Severity.LOW: 1,
     Severity.INFO: 0,
 }
+"""Numeric rank per severity (higher is more severe); use with :func:`at_least`."""
+
+Confidence = Literal["high", "medium", "low"]
+"""How sure a rule is that a match is a real problem."""
 
 CATEGORIES: frozenset[str] = frozenset(
     {
@@ -70,13 +75,14 @@ CATEGORIES: frozenset[str] = frozenset(
         "over-engineering",
         "anemic-domain-model",
         "god-module",
+        "missing-idempotency",
         # release (Step 5)
         "no-ci",
         "breaking-migration",
         "long-lived-branch",
         "release-cadence",
         "stale-feature-flag",
-        "deployment-strategy",
+        "release-strategy",
         # testing (Step 6)
         "missing-tests",
         "inverted-test-pyramid",
@@ -89,6 +95,7 @@ CATEGORIES: frozenset[str] = frozenset(
         "hotspot",
         "knowledge-silo",
         "tech-debt",
+        "change-coupling",
         # security (Step 8)
         "idor",
         "dos-exposure",
@@ -101,12 +108,20 @@ CATEGORIES: frozenset[str] = frozenset(
         "sql-injection",
         "infra-misconfiguration",
         "exposed-secret",
+        "password-storage",
+        "security-other",
         # meta
         "holism-gap",
         "config",
     }
 )
-"""Closed vocabulary of finding categories; :class:`Finding` rejects anything else."""
+"""Closed vocabulary of finding categories; :class:`Finding` rejects anything else.
+
+SemVer-major surface: renaming or removing a category breaks baselines and evals.
+"""
+
+CATEGORY_ALIASES: Mapping[str, str] = {"deployment-strategy": "release-strategy"}
+"""Retired category names and their replacements (accepted by :func:`canonical_category`)."""
 
 CONFIDENCES: frozenset[str] = frozenset({"high", "medium", "low"})
 """Allowed values of :attr:`Finding.confidence`."""
@@ -142,13 +157,62 @@ class Location:
     line: int | None = None
 
 
+def canonical_category(category: str) -> str:
+    """Map a retired category name to its replacement.
+
+    Args:
+        category: Category name, possibly retired.
+
+    Returns:
+        The current name (unchanged when it is not an alias).
+    """
+    return CATEGORY_ALIASES.get(category, category)
+
+
+def validate_rule_fields(rule_id: str, category: str, step: int, confidence: str) -> None:
+    """Check the closed vocabularies shared by :class:`Finding` and ``Rule``.
+
+    Args:
+        rule_id: UPPER-KEBAB id with an analyzer prefix.
+        category: One of :data:`CATEGORIES`.
+        step: Book step 0..8.
+        confidence: One of :data:`CONFIDENCES`.
+
+    Raises:
+        ValueError: Naming the first invalid field.
+    """
+    if not _RULE_ID.match(rule_id):
+        raise ValueError(f"rule_id {rule_id!r} must be UPPER-KEBAB with a prefix")
+    if category not in CATEGORIES:
+        raise ValueError(f"category {category!r} is not in CATEGORIES")
+    if not 0 <= step <= _MAX_STEP:
+        raise ValueError(f"step {step!r} must be between 0 and {_MAX_STEP}")
+    if confidence not in CONFIDENCES:
+        raise ValueError(f"confidence {confidence!r} must be one of {sorted(CONFIDENCES)}")
+
+
+def normalise_evidence(evidence: str) -> str:
+    """Collapse whitespace (including CRLF) so fingerprints ignore formatting.
+
+    Args:
+        evidence: Evidence snippet.
+
+    Returns:
+        Single-spaced, stripped text.
+    """
+    return " ".join(evidence.split())
+
+
 @dataclass(frozen=True)
 class Finding:
     """One evidence-backed observation produced by an analyzer or hook.
 
+    Build findings through ``Rule.at`` (``pragmatic_arch.core.rules``), which fills the
+    rule's metadata and redacts evidence.
+
     Attributes:
         rule_id: UPPER-KEBAB identifier with an analyzer prefix (``MOD-``, ``SEC-`` ...).
-        category: One of :data:`CATEGORIES`.
+        category: One of :data:`CATEGORIES` (retired aliases are mapped).
         severity: How urgent the finding is.
         message: One specific sentence describing the problem.
         remedy: One to three sentences with the book-grounded fix.
@@ -156,6 +220,10 @@ class Finding:
         location: Optional file/line the finding points to.
         evidence: Short snippet; secrets must already be redacted.
         confidence: ``high``, ``medium`` or ``low``.
+        key: Disambiguator for several findings of one rule in one file (a table, a
+            module pair, a symbol); part of the fingerprint.
+        added: ``True`` when the rule or threshold is a plugin addition rather than the
+            book's (reports label it "plugin default").
 
     Raises:
         ValueError: On construction, if any field is outside its allowed vocabulary.
@@ -169,37 +237,34 @@ class Finding:
     step: int
     location: Location | None = None
     evidence: str = ""
-    confidence: str = "high"
+    confidence: Confidence = "high"
+    key: str = ""
+    added: bool = False
 
     def __post_init__(self) -> None:
-        """Validate the closed vocabularies and coerce a plain-string severity.
+        """Validate the closed vocabularies and coerce severity and retired categories.
 
         Raises:
             ValueError: If rule_id, category, step, confidence or severity is invalid.
         """
         if not isinstance(self.severity, Severity):
             object.__setattr__(self, "severity", Severity(self.severity))
-        if not _RULE_ID.match(self.rule_id):
-            raise ValueError(f"rule_id {self.rule_id!r} must be UPPER-KEBAB with a prefix")
-        if self.category not in CATEGORIES:
-            raise ValueError(f"category {self.category!r} is not in CATEGORIES")
-        if not 0 <= self.step <= _MAX_STEP:
-            raise ValueError(f"step {self.step!r} must be between 0 and {_MAX_STEP}")
-        if self.confidence not in CONFIDENCES:
-            raise ValueError(f"confidence {self.confidence!r} must be one of {sorted(CONFIDENCES)}")
+        object.__setattr__(self, "category", canonical_category(self.category))
+        validate_rule_fields(self.rule_id, self.category, self.step, self.confidence)
 
     def fingerprint(self) -> str:
         """Return a stable, line-independent identity for baselines.
 
-        The hash covers the rule id, the path and the whitespace-normalised evidence, so
-        a finding keeps its fingerprint when unrelated edits shift it to another line.
+        ``sha1(rule_id|path|key|normalised evidence)`` (``usedforsecurity=False`` so FIPS
+        hosts accept it). Lines are excluded, so unrelated edits that shift a finding do
+        not change it. SemVer-major surface: changing it invalidates baselines.
 
         Returns:
-            A 40-character hexadecimal SHA-1 digest.
+            A 40-character hexadecimal digest.
         """
         path = self.location.path if self.location else ""
-        evidence = " ".join(self.evidence.split())
-        payload = f"{self.rule_id}|{path}|{evidence}".encode()
+        evidence = normalise_evidence(self.evidence)
+        payload = f"{self.rule_id}|{path}|{self.key}|{evidence}".encode()
         return hashlib.sha1(payload, usedforsecurity=False).hexdigest()
 
 
@@ -330,17 +395,25 @@ def sort_findings(findings: Iterable[Finding]) -> tuple[Finding, ...]:
     return tuple(sorted(findings, key=finding_sort_key))
 
 
-def severity_at_least(severity: Severity, threshold: Severity) -> bool:
-    """Tell whether ``severity`` is at or above ``threshold``.
+def at_least(severity: Severity | str, floor: Severity | str) -> bool:
+    """Tell whether ``severity`` is at or above ``floor`` (used by every ``--fail-on``).
 
     Args:
-        severity: Severity to test.
-        threshold: Minimum severity.
+        severity: Severity to test (enum or value).
+        floor: Minimum severity (enum or value).
 
     Returns:
-        ``True`` when ``severity`` is as severe as or more severe than ``threshold``.
+        ``True`` when ``severity`` is as severe as or more severe than ``floor``.
+
+    Examples:
+        >>> at_least(Severity.HIGH, "medium")
+        True
     """
-    return severity.rank >= threshold.rank
+    return SEVERITY_RANK[Severity(severity)] >= SEVERITY_RANK[Severity(floor)]
+
+
+severity_at_least = at_least
+"""Backward-compatible alias of :func:`at_least`."""
 
 
 def severity_counts(findings: Iterable[Finding]) -> dict[str, int]:

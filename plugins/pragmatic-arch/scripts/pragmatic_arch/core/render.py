@@ -25,7 +25,6 @@ from enum import Enum
 from pathlib import PurePath
 from typing import Any
 
-from pragmatic_arch import __version__
 from pragmatic_arch.core.model import (
     STEP_TITLES,
     Finding,
@@ -35,8 +34,13 @@ from pragmatic_arch.core.model import (
     priority_key,
     severity_counts,
 )
+from pragmatic_arch.core.version import __version__
 
 TOOL_NAME = "pragmatic-arch"
+SCHEMA_VERSION = 1
+"""Version of every JSON document we emit (envelope, report, cache); SemVer-major surface."""
+PLUGIN_DEFAULT = "(plugin default)"
+"""Label for findings whose rule or threshold is a plugin addition, not the book's."""
 METHOD_CREDIT = (
     "Method: *Master Software Architecture: A Pragmatic Guide* by Maciej 'MJ' Jedrzejewski."
 )
@@ -122,11 +126,12 @@ def envelope(command: str, result: object) -> dict[str, object]:
         result: Command result (converted with :func:`to_plain`).
 
     Returns:
-        ``{"tool", "version", "command", "result"}``.
+        ``{"tool", "version", "schema_version", "command", "result"}``.
     """
     return {
         "tool": TOOL_NAME,
         "version": __version__,
+        "schema_version": SCHEMA_VERSION,
         "command": command,
         "result": to_plain(result),
     }
@@ -176,6 +181,7 @@ def report_to_dict(report: Report) -> dict[str, object]:
     findings = report.findings
     by_step = Counter(str(f.step) for f in findings)
     return {
+        "schema_version": SCHEMA_VERSION,
         "root": report.root,
         "generated_at": report.generated_at,
         "version": report.version,
@@ -227,7 +233,7 @@ def _finding_item(finding: Finding) -> list[str]:
         f"- **{finding.severity.value.upper()}** {_code(finding.rule_id)} · {finding.category}"
         f" · Step {finding.step}" + (f" · {_code(where)}" if where else "")
     )
-    lines = [head, f"  {finding.message}"]
+    lines = [head, f"  {finding.message}" + (f" {PLUGIN_DEFAULT}" if finding.added else "")]
     if finding.evidence:
         lines.append(f"  Evidence: {_code(finding.evidence)}")
     lines.append(f"  Remedy: {finding.remedy}")
@@ -395,7 +401,9 @@ def findings_text(findings: Iterable[Finding]) -> str:
     if not ordered:
         return "No findings.\n"
     return "".join(
-        f"{f.severity.value.upper():<7} {f.rule_id}  {format_location(f.location)}  {f.message}\n"
+        f"{f.severity.value.upper():<7} {f.rule_id}  {format_location(f.location)}  {f.message}"
+        + (f" {PLUGIN_DEFAULT}" if f.added else "")
+        + "\n"
         for f in ordered
     )
 

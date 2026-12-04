@@ -12,6 +12,8 @@ from pragmatic_arch.core.textutil import (
     line_of,
     line_text,
     redact,
+    safe_evidence,
+    sanitize_line,
     tokens,
     truncate,
 )
@@ -75,8 +77,14 @@ def test_redact_masks_unterminated_private_key() -> None:
     assert "MIIEvQ" not in out
 
 
-def test_redact_is_idempotent_on_examples() -> None:
-    text = 'password="abcdefghijklmnop" token=ghp_' + "z" * 40
+@pytest.mark.parametrize(
+    "text",
+    [
+        'password="abcdefghijklmnop" token=ghp_' + "z" * 40,
+        "password=*passwordpassword",  # kept prefix itself starts with the mask character
+    ],
+)
+def test_redact_is_idempotent_on_examples(text: str) -> None:
     assert redact(redact(text)) == redact(text)
 
 
@@ -149,3 +157,26 @@ def test_evidence_at_clips_minified_lines_before_redacting() -> None:
     assert len(snippet) == 40
     secret_line = 'password="hunter2hunter2hunter2" ' + "x" * 5000
     assert "hunter2hunter2hunter2" not in evidence_at(secret_line, 1, max_len=60)
+
+
+def test_safe_evidence_strips_redacts_and_caps() -> None:
+    assert safe_evidence("   token = 'abcdefghijklmnop'  ") == "token = 'abcd****'"
+    assert len(safe_evidence("x" * 500, max_len=20)) == 20
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("\x1b[31mDrop\x1b[0m\ttables\n now", "Drop tables now"),
+        ("evil\u202eright-to-left\u2066", "evil right-to-left"),
+        ("osc \x1b]0;title\x07done", "osc done"),
+        ("nul\x00byte\x7fdel", "nul byte del"),
+        ("password=hunter2hunter2", "password=hunt****"),
+    ],
+)
+def test_sanitize_line(text: str, expected: str) -> None:
+    assert sanitize_line(text) == expected
+
+
+def test_sanitize_line_caps_length() -> None:
+    assert len(sanitize_line("word " * 1000, max_len=30)) == 30

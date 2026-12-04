@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import types
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from pragmatic_arch import analyzers as registry
 from pragmatic_arch import review
 from pragmatic_arch.core.config import ConfigError, default_config, parse_config
 from pragmatic_arch.core.model import AnalyzerResult, Finding, Location, Report, Severity
-from pragmatic_arch.core.registry import Context, SimpleAnalyzer
+from pragmatic_arch.core.registry import AnalyzerSpec, Context, SimpleAnalyzer
 
 MakeRepo = Callable[..., Path]
 
@@ -260,22 +261,114 @@ def test_stage_problems_are_recorded_not_raised(
     assert not any("journey" in e for e in meta.errors)
 
 
-def test_review_writes_cache_and_ignores_write_errors(repo: Path, context: Context) -> None:
+def test_review_caches_outside_the_repository(repo: Path, context: Context, tmp_path: Path) -> None:
+    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")}
     report = review.run_review(
+        repo,
+        default_config(),
+        context,
+        [_static("ok")],
+        review.ReviewOptions(import_module=_no_modules, env=env),
+    )
+    cache = review.cache_path(repo, env)
+    assert cache.is_relative_to(tmp_path / "data")
+    assert not (repo / ".pragmatic-arch").exists()
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    assert data["root"] == report.root
+    assert data["schema_version"] == 1
+    assert data["summary"]["total"] == 0
+    review.run_review(
         repo,
         default_config(),
         context,
         [_static("ok")],
         review.ReviewOptions(import_module=_no_modules),
     )
-    cache = repo / review.CACHE_PATH
-    data = json.loads(cache.read_text(encoding="utf-8"))
-    assert data["root"] == report.root
-    assert data["summary"]["total"] == 0
-    blocked = repo / "blocked"
-    blocked.mkdir()
-    (blocked / ".pragmatic-arch").write_text("not a dir", encoding="utf-8")
-    assert review.save_cache(blocked, report) is None
+    assert review.cache_path(repo, os.environ).exists()
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x", encoding="utf-8")
+    assert review.save_cache(repo, report, {"CLAUDE_PLUGIN_DATA": str(blocker)}) is None
+
+
+def test_analyzers_see_prior_results_deadline_and_lazy_facts(repo: Path, context: Context) -> None:
+    seen: dict[str, object] = {}
+
+    def first(snap: object, cfg: object, ctx: Context) -> AnalyzerResult:
+        seen["first_results"] = dict(ctx.results)
+        seen["deadline"] = ctx.deadline
+        seen["modules"] = dict(ctx.facts.module_map().modules)
+        return AnalyzerResult("misnamed", (), {"tables": 2})
+
+    def second(snap: object, cfg: object, ctx: Context) -> AnalyzerResult:
+        seen["second_results"] = dict(ctx.results)
+        return AnalyzerResult("deployment", (), {})
+
+    cfg = parse_config({"modules": [{"name": "a", "paths": ["src/**"]}]})
+    specs = [
+        AnalyzerSpec("database", (4,), (), first, budget_s=3.0),
+        AnalyzerSpec("deployment", (4,), (), second, requires=("database",)),
+    ]
+    report = review.run_review(
+        repo,
+        cfg,
+        context,
+        specs,
+        review.ReviewOptions(
+            write_cache=False, import_module=_no_modules, clock=_ticks(100.0, 101.0, 102.0, 103.0)
+        ),
+    )
+    assert seen["first_results"] == {}
+    assert seen["deadline"] == 103.0
+    assert seen["modules"] == {"a": ("src/**",)}
+    assert seen["second_results"] == {"database": AnalyzerResult("database", (), {"tables": 2})}
+    assert report.metrics("review")["order"] == ["database", "deployment"]
+
+
+def test_needs_git_analyzers_are_skipped_without_git(repo: Path, context: Context) -> None:
+    spec = AnalyzerSpec(
+        "history", (7,), (), lambda *_: AnalyzerResult("history", (), {}), needs_git=True
+    )
+    report = review.run_review(
+        repo,
+        default_config(),
+        context,
+        [spec],
+        review.ReviewOptions(write_cache=False, import_module=_no_modules),
+    )
+    assert report.result("history").errors == ("skipped: needs a git repository",)  # type: ignore[union-attr]
+
+
+def test_facts_problems_are_reported_and_static_facts_can_be_kept(
+    repo: Path, context: Context
+) -> None:
+    def broken_lang(name: str) -> types.ModuleType:
+        if name.startswith("pragmatic_arch.lang"):
+            raise RuntimeError("parser exploded")
+        raise ModuleNotFoundError(name, name=name)
+
+    def reads_facts(snap: object, cfg: object, ctx: Context) -> AnalyzerResult:
+        ctx.facts.imports()
+        return AnalyzerResult("modules", (), {"facts": type(ctx.facts).__name__})
+
+    spec = AnalyzerSpec("modules", (7,), (), reads_facts)
+    report = review.run_review(
+        repo,
+        default_config(),
+        context,
+        [spec],
+        review.ReviewOptions(write_cache=False, import_module=broken_lang),
+    )
+    assert any(
+        e.startswith("review: facts: pragmatic_arch.lang.imports failed") for e in report.errors
+    )
+    static = review.run_review(
+        repo,
+        default_config(),
+        context,
+        [spec],
+        review.ReviewOptions(write_cache=False, lazy_facts=False, import_module=_no_modules),
+    )
+    assert static.metrics("modules") == {"facts": "StaticFacts"}
 
 
 def test_write_outputs(tmp_path: Path) -> None:

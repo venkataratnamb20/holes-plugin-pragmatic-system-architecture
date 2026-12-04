@@ -119,6 +119,7 @@ def test_envelope() -> None:
     assert env == {
         "tool": "pragmatic-arch",
         "version": __version__,
+        "schema_version": 1,
         "command": "sla downtime",
         "result": {"x": "low"},
     }
@@ -132,6 +133,7 @@ def test_format_location() -> None:
 
 def test_report_to_dict_adds_summary_and_fingerprints() -> None:
     data = report_to_dict(_report(suppressed=4))
+    assert data["schema_version"] == 1
     assert data["summary"] == {
         "total": 2,
         "by_severity": {"high": 1, "medium": 0, "low": 1, "info": 0},
@@ -243,3 +245,12 @@ def test_report_text_and_findings_text() -> None:
 
 def test_path_objects_render_posix(tmp_path: Path) -> None:
     assert to_plain(tmp_path) == tmp_path.as_posix()
+
+
+def test_plugin_added_rules_are_labelled() -> None:
+    import dataclasses
+
+    added = dataclasses.replace(_finding(), added=True)
+    assert "(plugin default)" in findings_markdown([added])
+    assert "(plugin default)" in findings_text([added])
+    assert "(plugin default)" not in findings_text([_finding()])

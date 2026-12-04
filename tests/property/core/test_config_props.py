@@ -12,6 +12,7 @@ from hypothesis import strategies as st
 
 from pragmatic_arch.core.config import (
     BOUNDARY_MODES,
+    COMPLEXITIES,
     DEFAULT_THRESHOLDS,
     SECURITY_BLOCK_MODES,
     Config,
@@ -37,6 +38,7 @@ def _modules(draw: st.DrawFn) -> tuple[ModuleSpec, ...]:
             paths=tuple(draw(st.lists(_glob, min_size=1, max_size=3))),
             public=tuple(draw(st.lists(_glob, max_size=2))),
             allowed_deps=draw(st.none() | st.frozensets(st.sampled_from(names or ["x"]))),
+            complexity=draw(st.none() | st.sampled_from(COMPLEXITIES)),
         )
         for n in names
     )

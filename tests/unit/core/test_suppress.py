@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -145,3 +146,12 @@ def test_partition_counts_reasons(make_repo: MakeRepo) -> None:
     )
     assert kept == (_finding("b.py", 1),)
     assert dropped == {"inline": 1}
+
+
+def test_locked_rules_cannot_be_disabled(make_repo: MakeRepo) -> None:
+    snap = snapshot(make_repo({"a.py": "x\n"}))
+    cfg = replace(parse_config({"disabled_rules": ["SEC-*"]}), locked_rules=frozenset({"SEC-SQLI"}))
+    assert suppression_reason(_finding("a.py", 1), snap, cfg, frozenset()) is None
+    assert suppression_reason(_finding("a.py", 1, rule="SEC-XSS"), snap, cfg, frozenset()) == (
+        "disabled"
+    )

@@ -110,6 +110,7 @@ def test_format_flag_works_before_or_after_subcommands(argv: list[str]) -> None:
     assert json.loads(out) == {
         "tool": "pragmatic-arch",
         "version": __version__,
+        "schema_version": 1,
         "command": "sla downtime",
         "result": {"minutes": 525.6},
     }
@@ -352,3 +353,39 @@ def test_main_with_real_modules_reports_version(capsys: pytest.CaptureFixture[st
 )
 def test_debug_flag_parsing(value: str, expected: bool) -> None:
     assert cli.debug_enabled({"PRAGMATIC_ARCH_DEBUG": value}) is expected
+
+
+def test_hidden_now_flag_is_accepted_anywhere_and_not_shown() -> None:
+    seen: list[object] = []
+
+    def handler(args: argparse.Namespace, out: TextIO) -> int:
+        seen.append(args.now)
+        return 0
+
+    table = {"x": _handler_module("when", handler)}
+    assert _run(["--now", "2026-01-01T00:00:00Z", "when"], table)[0] == 0
+    assert _run(["when", "--now", "1767225600"], table)[0] == 0
+    assert _run(["when"], table)[0] == 0
+    assert seen == ["2026-01-01T00:00:00Z", "1767225600", None]
+    _, out, _ = _run(["--help"], table)
+    assert "--now" not in out
+
+
+def test_main_reconfigures_real_streams_to_utf8() -> None:
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+
+    def handler(args: argparse.Namespace, out: TextIO) -> int:
+        out.write("arrow \u2192 ok\n")
+        return 0
+
+    code = cli.main(
+        ["arrow"],
+        stdout=stream,
+        stderr=io.StringIO(),
+        import_module=lambda _name: _handler_module("arrow", handler),
+        modules=("m",),
+    )
+    stream.flush()
+    assert code == 0
+    assert raw.getvalue().decode("utf-8") == "arrow \u2192 ok\n"

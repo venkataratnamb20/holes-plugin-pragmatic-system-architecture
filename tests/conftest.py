@@ -15,6 +15,10 @@ Fixtures:
         honours ``--max-count`` and ``--since`` so analyzers see realistic slices.
     fixed_now: ``datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)`` — never use the real clock.
     context: ``Context(git=None, now=fixed_now)`` for analyzers that do not need git.
+    make_snapshot: in-memory snapshot, no disk:
+        ``make_snapshot({"src/a.py": "x = 1\\n"})`` → ``RepoSnapshot`` (``snapshot_from_texts``).
+    fixed_ctx: alias of ``context``; pass ``StaticFacts`` via ``dataclasses.replace(ctx,
+        facts=StaticFacts(ModuleMap(...)))`` when an analyzer reads ``ctx.facts``.
     git_repo: like ``make_repo`` but also runs ``git init`` + one commit with fixed
         author and dates (``git_repo({"a.py": "x = 1\\n"})``); needs a git binary.
 
@@ -23,6 +27,9 @@ Analyzer tests typically do::
     def test_rule(make_repo, context):
         root = make_repo({"src/a.py": "..."})
         result = ANALYZER(snapshot(root), parse_config({}), context)
+
+An autouse fixture points ``CLAUDE_PLUGIN_DATA`` at a temp dir and clears
+``PRAGMATIC_ARCH_POLICY``/``_NOW``/``_DEBUG`` so no test touches real user data.
 
 Hypothesis runs with the ``deterministic`` profile (derandomised, no deadline) unless
 ``HYPOTHESIS_PROFILE`` selects another registered profile.
@@ -40,6 +47,7 @@ from pathlib import Path
 import pytest
 from hypothesis import HealthCheck, settings
 
+from pragmatic_arch.core.fs import RepoSnapshot, snapshot_from_texts
 from pragmatic_arch.core.gitio import Commit, GitError, Ref, format_log, format_refs
 from pragmatic_arch.core.registry import Context
 
@@ -65,6 +73,20 @@ def _write_tree(root: Path, files: FileTree) -> Path:
         else:
             target.write_text(content, encoding="utf-8", newline="")
     return root
+
+
+@pytest.fixture(autouse=True)
+def _isolated_plugin_environment(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep every test away from the developer's real plugin data, policy and clock.
+
+    ``CLAUDE_PLUGIN_DATA`` points at a fresh temp dir (caches, state, policy) and the
+    policy/clock/debug overrides are cleared; tests opt back in with ``monkeypatch``.
+    """
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path_factory.mktemp("plugin-data")))
+    for name in ("PRAGMATIC_ARCH_POLICY", "PRAGMATIC_ARCH_NOW", "PRAGMATIC_ARCH_DEBUG"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
@@ -182,6 +204,18 @@ def fixed_now() -> datetime:
 def context(fixed_now: datetime) -> Context:
     """Return an analyzer context without git and with the fixed clock."""
     return Context(git=None, now=fixed_now)
+
+
+@pytest.fixture
+def fixed_ctx(context: Context) -> Context:
+    """Alias of :func:`context` (the name used in the planning reviews)."""
+    return context
+
+
+@pytest.fixture
+def make_snapshot() -> Callable[[Mapping[str, str]], RepoSnapshot]:
+    """Return a factory for in-memory snapshots (no disk access)."""
+    return snapshot_from_texts
 
 
 @pytest.fixture

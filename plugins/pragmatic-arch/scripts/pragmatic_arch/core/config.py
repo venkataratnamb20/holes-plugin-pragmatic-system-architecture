@@ -15,10 +15,15 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
+from typing import Literal, cast
+
+from pragmatic_arch.core.errors import ConfigError
+from pragmatic_arch.core.policy import apply_policy, load_policy
 
 CONFIG_FILENAME = ".pragmatic-arch.json"
 """Project configuration file name, at the repository root."""
@@ -34,8 +39,15 @@ ADR_DIR_CANDIDATES: tuple[str, ...] = (
 )
 """Decision-log locations probed (in order) when ``adr_dir`` is not configured."""
 
-SECURITY_BLOCK_MODES: tuple[str, ...] = ("off", "secrets", "high")
-BOUNDARY_MODES: tuple[str, ...] = ("off", "warn", "block")
+SecurityBlock = Literal["off", "secrets", "high"]
+BoundaryMode = Literal["off", "warn", "block"]
+Complexity = Literal["crud", "complicated", "complex"]
+SECURITY_BLOCK_MODES: tuple[SecurityBlock, ...] = ("off", "secrets", "high")
+BOUNDARY_MODES: tuple[BoundaryMode, ...] = ("off", "warn", "block")
+COMPLEXITIES: tuple[Complexity, ...] = ("crud", "complicated", "complex")
+MAX_GLOB_LENGTH = 256
+MAX_GLOB_WILDCARDS = 12
+"""Caps on configured globs: they come from the repository and must not be a ReDoS."""
 
 DEFAULT_THRESHOLDS: Mapping[str, float] = MappingProxyType(
     {
@@ -63,28 +75,31 @@ DEFAULT_THRESHOLDS: Mapping[str, float] = MappingProxyType(
 _TOP_KEYS = frozenset(
     {"docs_dir", "adr_dir", "modules", "ignore_paths", "disabled_rules", "thresholds", "hooks"}
 )
-_MODULE_KEYS = frozenset({"name", "paths", "public", "allowed_deps"})
+_MODULE_KEYS = frozenset({"name", "paths", "public", "allowed_deps", "complexity"})
 _IGNORED_KEYS = frozenset({"$schema"})
 
-
-class ConfigError(ValueError):
-    """Invalid configuration, carrying the file path (when known) and the reason.
-
-    Attributes:
-        reason: What is wrong, including the offending key.
-        path: Configuration file path, or ``None`` for in-memory data.
-    """
-
-    def __init__(self, reason: str, path: str | None = None) -> None:
-        """Build the error.
-
-        Args:
-            reason: What is wrong, including the offending key.
-            path: Configuration file path, if any.
-        """
-        super().__init__(f"{path}: {reason}" if path else reason)
-        self.reason = reason
-        self.path = path
+__all__ = [
+    "ADR_DIR_CANDIDATES",
+    "BOUNDARY_MODES",
+    "COMPLEXITIES",
+    "CONFIG_FILENAME",
+    "DEFAULT_ADR_DIR",
+    "DEFAULT_DOCS_DIR",
+    "DEFAULT_THRESHOLDS",
+    "SECURITY_BLOCK_MODES",
+    "BoundaryMode",
+    "Complexity",
+    "Config",
+    "ConfigError",
+    "HookSettings",
+    "ModuleSpec",
+    "SecurityBlock",
+    "config_to_dict",
+    "default_config",
+    "load_config",
+    "parse_config",
+    "resolve_adr_dir",
+]
 
 
 @dataclass(frozen=True)
@@ -96,12 +111,15 @@ class ModuleSpec:
         paths: Globs selecting the module's files.
         public: Globs (relative to the module root) of its public API.
         allowed_deps: Modules it may depend on; ``None`` means not declared.
+        complexity: Domain complexity (``crud``, ``complicated``, ``complex``) or
+            ``None`` when unknown; drives rules such as ``DOM-ANEMIC``.
     """
 
     name: str
     paths: tuple[str, ...]
     public: tuple[str, ...] = ()
     allowed_deps: frozenset[str] | None = None
+    complexity: Complexity | None = None
 
 
 @dataclass(frozen=True)
@@ -117,8 +135,8 @@ class HookSettings:
     """
 
     enabled: bool = True
-    security_block: str = "secrets"
-    boundary: str = "warn"
+    security_block: SecurityBlock = "secrets"
+    boundary: BoundaryMode = "warn"
     reminders: bool = True
     prompt_nudges: bool = True
 
@@ -145,7 +163,10 @@ class Config:
         disabled_rules: Rule ids (``fnmatch`` patterns allowed) never reported.
         thresholds: Defaults overlaid with configured thresholds (read-only).
         hooks: Hook settings.
-        warnings: Non-fatal problems such as unknown keys.
+        warnings: Non-fatal problems such as unknown keys or policy adjustments.
+        locked_rules: Rule ids (``fnmatch`` patterns allowed) that an organisation
+            policy forbids disabling; they win over ``disabled_rules``.
+        policy_source: Path of the applied organisation policy, if any.
     """
 
     docs_dir: str = DEFAULT_DOCS_DIR
@@ -156,6 +177,8 @@ class Config:
     thresholds: Mapping[str, float] = field(default_factory=_default_thresholds)
     hooks: HookSettings = field(default_factory=HookSettings)
     warnings: tuple[str, ...] = ()
+    locked_rules: frozenset[str] = frozenset()
+    policy_source: str | None = None
 
     def module(self, name: str) -> ModuleSpec | None:
         """Look up a declared module by name.
@@ -228,6 +251,29 @@ def _strings(value: object, key: str, *, non_empty: bool = False) -> tuple[str, 
     if not isinstance(value, list) or (non_empty and not value):
         raise ConfigError(f"{key}: expected a {'non-empty ' if non_empty else ''}list of strings")
     return tuple(_string(item, f"{key}[{i}]") for i, item in enumerate(value))
+
+
+def _globs(value: object, key: str, *, non_empty: bool = False) -> tuple[str, ...]:
+    """Validate a list of globs (normalised, length- and wildcard-capped).
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+        non_empty: Require at least one element.
+
+    Returns:
+        Normalised globs.
+
+    Raises:
+        ConfigError: When an entry is not a string or exceeds the caps.
+    """
+    globs = tuple(_clean_path(p) for p in _strings(value, key, non_empty=non_empty))
+    for i, glob in enumerate(globs):
+        wildcards = sum(glob.count(c) for c in "*?[")
+        if len(glob) > MAX_GLOB_LENGTH or wildcards > MAX_GLOB_WILDCARDS:
+            limits = f"{MAX_GLOB_LENGTH} chars / {MAX_GLOB_WILDCARDS} wildcards"
+            raise ConfigError(f"{key}[{i}]: glob too long or too complex (max {limits})")
+    return globs
 
 
 def _object(value: object, key: str) -> Mapping[str, object]:
@@ -344,15 +390,17 @@ def _module(value: object, key: str) -> ModuleSpec:
     if extra:
         raise ConfigError(f"{key}.{extra[0]}: unknown module key")
     raw_deps = data.get("allowed_deps")
+    raw_complexity = data.get("complexity")
     return ModuleSpec(
         name=_string(data.get("name"), f"{key}.name"),
-        paths=tuple(
-            _clean_path(p) for p in _strings(data.get("paths"), f"{key}.paths", non_empty=True)
-        ),
-        public=tuple(_clean_path(p) for p in _strings(data.get("public", []), f"{key}.public")),
+        paths=_globs(data.get("paths"), f"{key}.paths", non_empty=True),
+        public=_globs(data.get("public", []), f"{key}.public"),
         allowed_deps=None
         if raw_deps is None
         else frozenset(_strings(raw_deps, f"{key}.allowed_deps")),
+        complexity=None
+        if raw_complexity is None
+        else cast(Complexity, _choice(raw_complexity, f"{key}.complexity", COMPLEXITIES)),
     )
 
 
@@ -413,12 +461,18 @@ def _hooks(value: object) -> tuple[HookSettings, list[str]]:
     defaults = HookSettings()
     settings = HookSettings(
         enabled=_flag(data.get("enabled", defaults.enabled), "hooks.enabled"),
-        security_block=_choice(
-            data.get("security_block", defaults.security_block),
-            "hooks.security_block",
-            SECURITY_BLOCK_MODES,
+        security_block=cast(
+            SecurityBlock,
+            _choice(
+                data.get("security_block", defaults.security_block),
+                "hooks.security_block",
+                SECURITY_BLOCK_MODES,
+            ),
         ),
-        boundary=_choice(data.get("boundary", defaults.boundary), "hooks.boundary", BOUNDARY_MODES),
+        boundary=cast(
+            BoundaryMode,
+            _choice(data.get("boundary", defaults.boundary), "hooks.boundary", BOUNDARY_MODES),
+        ),
         reminders=_flag(data.get("reminders", defaults.reminders), "hooks.reminders"),
         prompt_nudges=_flag(
             data.get("prompt_nudges", defaults.prompt_nudges), "hooks.prompt_nudges"
@@ -466,9 +520,7 @@ def parse_config(data: object) -> Config:
         docs_dir=_clean_path(_string(data.get("docs_dir", DEFAULT_DOCS_DIR), "docs_dir")),
         adr_dir=_optional_dir(data.get("adr_dir")),
         modules=_modules(data.get("modules", [])),
-        ignore_paths=tuple(
-            _clean_path(p) for p in _strings(data.get("ignore_paths", []), "ignore_paths")
-        ),
+        ignore_paths=_globs(data.get("ignore_paths", []), "ignore_paths"),
         disabled_rules=frozenset(_strings(data.get("disabled_rules", []), "disabled_rules")),
         thresholds=_thresholds(data.get("thresholds", {})),
         hooks=hooks,
@@ -476,22 +528,18 @@ def parse_config(data: object) -> Config:
     )
 
 
-def load_config(root: Path) -> Config:
-    """Read ``<root>/.pragmatic-arch.json``; a missing file yields the defaults.
+def _read_project_config(path: Path) -> Config:
+    """Read and validate one ``.pragmatic-arch.json`` file.
 
     Args:
-        root: Repository root.
+        path: Config file path (must exist).
 
     Returns:
         The validated configuration.
 
     Raises:
-        ConfigError: When the file cannot be read, is not valid JSON, or is invalid;
-            the message starts with the file path.
+        ConfigError: When the file is unreadable, not JSON, or invalid.
     """
-    path = Path(root) / CONFIG_FILENAME
-    if not path.exists():
-        return default_config()
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
@@ -505,6 +553,27 @@ def load_config(root: Path) -> Config:
         return parse_config(data)
     except ConfigError as exc:
         raise ConfigError(exc.reason, str(path)) from exc
+
+
+def load_config(root: Path, env: Mapping[str, str] | None = None) -> Config:
+    """Read ``<root>/.pragmatic-arch.json`` and apply the organisation policy floors.
+
+    A missing file yields the defaults (policy floors still apply).
+
+    Args:
+        root: Repository root.
+        env: Environment used to locate the policy (``os.environ`` when ``None``).
+
+    Returns:
+        The validated configuration.
+
+    Raises:
+        ConfigError: When the config or policy file cannot be read, is not valid JSON,
+            or is invalid; the message starts with the offending file path.
+    """
+    path = Path(root) / CONFIG_FILENAME
+    cfg = _read_project_config(path) if path.exists() else default_config()
+    return apply_policy(cfg, load_policy(os.environ if env is None else env))
 
 
 def config_to_dict(cfg: Config) -> dict[str, object]:
@@ -525,6 +594,8 @@ def config_to_dict(cfg: Config) -> dict[str, object]:
         }
         if m.allowed_deps is not None:
             entry["allowed_deps"] = sorted(m.allowed_deps)
+        if m.complexity is not None:
+            entry["complexity"] = m.complexity
         modules.append(entry)
     return {
         "docs_dir": cfg.docs_dir,
