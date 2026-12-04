@@ -1,0 +1,28 @@
+# Dependabot keeps the SHA-pinned GitHub Actions and the dev-only Python tools current.
+# The plugin runtime itself has no third-party dependencies (stdlib only).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    labels: [dependencies, ci]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      dev-tools:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]

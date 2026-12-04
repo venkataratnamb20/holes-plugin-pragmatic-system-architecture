@@ -233,7 +233,7 @@ class ReviewOptions:
 
     Attributes:
         baseline: Accepted finding fingerprints to suppress.
-        write_cache: Write the review cache into the plugin data dir (errors ignored).
+        write_cache: Write the review cache into the plugin home (errors ignored).
         with_stage: Attach the evolution-stage assessment when available.
         with_journey: Attach the eight-step journey status when available.
         notes: Extra pipeline messages (e.g. analyzers that failed to load).
@@ -344,7 +344,7 @@ def cache_path(root: Path, env: Mapping[str, str]) -> Path:
 
     Args:
         root: Repository root.
-        env: Environment (``CLAUDE_PLUGIN_DATA`` ...).
+        env: Environment (``PRAGMATIC_ARCH_HOME`` ...).
 
     Returns:
         The cache file path.
@@ -584,7 +584,7 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         parents=[common_parent()],
         help="full review: all analyzers + evolution stage + journey; caches the result",
         description="Run every analyzer, attach the evolution stage and journey status, "
-        "and cache the report in the plugin data directory.",
+        "and cache the report in the plugin home directory.",
     )
     rev.add_argument("--out", help="also write architecture-review.md/.json into this directory")
     _common(rev, "none")

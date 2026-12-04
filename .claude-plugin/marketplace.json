@@ -1,0 +1,31 @@
+{
+  "name": "pragmatic-arch-marketplace",
+  "description": "Pragmatic software architecture for Claude Code: the 8-step method of Master Software Architecture (Maciej 'MJ' Jedrzejewski) as skills, commands, reviewers and quiet guard hooks.",
+  "owner": {
+    "name": "Venkataratnam B"
+  },
+  "plugins": [
+    {
+      "name": "pragmatic-arch",
+      "source": "./plugins/pragmatic-arch",
+      "description": "Turns Claude Code into a pragmatic software architect: drivers, domain, environment, deployment, release, testing, evolution and security, with stdlib-only analyzers, calculators, ADR tooling and fail-open guard hooks.",
+      "author": {
+        "name": "Venkataratnam B"
+      },
+      "license": "MIT",
+      "category": "development",
+      "keywords": [
+        "architecture",
+        "software-architecture",
+        "adr",
+        "architecture-review",
+        "modular-monolith",
+        "microservices",
+        "ddd",
+        "event-storming",
+        "security",
+        "sla"
+      ]
+    }
+  ]
+}

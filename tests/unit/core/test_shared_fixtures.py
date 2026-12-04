@@ -9,6 +9,7 @@ import pytest
 
 from pragmatic_arch.core import gitio
 from pragmatic_arch.core.gitio import Commit, FileChange, GitError, Ref
+from pragmatic_arch.core.paths import plugin_home
 
 
 def test_make_repo_writes_text_and_bytes(make_repo: Callable[..., Path], tmp_path: Path) -> None:
@@ -89,10 +90,31 @@ def test_make_snapshot_and_fixed_ctx(
     assert fixed_ctx is context
 
 
-def test_plugin_environment_is_isolated(tmp_path: Path) -> None:
+def test_plugin_environment_is_isolated() -> None:
     import os
 
-    data = Path(os.environ["CLAUDE_PLUGIN_DATA"])
-    assert data.is_dir()
-    assert "PRAGMATIC_ARCH_POLICY" not in os.environ
-    assert "PRAGMATIC_ARCH_NOW" not in os.environ
+    home = Path(os.environ["PRAGMATIC_ARCH_HOME"])
+    assert home.is_dir()
+    assert plugin_home(os.environ) == home
+    # Explicit env mappings without PRAGMATIC_ARCH_HOME resolve to the same temp dir, so a
+    # test can never touch the developer's real plugin home.
+    assert plugin_home({}) == home
+    assert plugin_home({"CLAUDE_PLUGIN_DATA": "/elsewhere"}) == home
+    assert Path(os.environ["CLAUDE_PLUGIN_DATA"]) == home  # legacy tests only; ignored
+    assert Path.home() == Path(os.environ["HOME"])
+    assert Path(os.environ["HOME"]) in home.parents
+    for name in ("PRAGMATIC_ARCH_POLICY", "PRAGMATIC_ARCH_NOW", "PRAGMATIC_ARCH_DEBUG"):
+        assert name not in os.environ
+    assert "XDG_DATA_HOME" not in os.environ
+    assert "LOCALAPPDATA" not in os.environ
+
+
+def test_fake_git_history_is_a_full_clone_by_default(
+    fake_git_history: Callable[..., gitio.GitRunner],
+) -> None:
+    run = fake_git_history()
+    assert run(["rev-parse", "--is-shallow-repository"]) == "false\n"
+    assert run(["rev-parse", "--is-inside-work-tree"]) == "true\n"
+    shallow = fake_git_history(shallow=True)
+    assert shallow(["rev-parse", "--is-shallow-repository"]) == "true\n"
+    assert gitio.is_repo(shallow)

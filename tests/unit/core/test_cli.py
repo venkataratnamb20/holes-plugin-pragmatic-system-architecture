@@ -178,6 +178,91 @@ def test_missing_modules_are_skipped_silently_unless_debug() -> None:
     assert "skipping missing.mod" in err
 
 
+def test_missing_package_of_a_feature_module_is_skipped_silently() -> None:
+    package_gone = ModuleNotFoundError("No module named 'feat'", name="feat")
+    table: dict[str, object] = {"calc": _module(_calc), "feat.cli": package_gone}
+    code, _, err = _run(["sla", "downtime", "--availability", "99"], table)
+    assert (code, err) == (0, "")
+
+
+def test_missing_dependency_of_a_present_module_is_reported() -> None:
+    # The feature module exists but imports a sibling that does not (yet): its commands
+    # would vanish without a trace, which is how `context-map`/`board` went missing.
+    dependency_gone = ModuleNotFoundError(
+        "No module named 'pragmatic_arch.domain.coverage'", name="pragmatic_arch.domain.coverage"
+    )
+    table: dict[str, object] = {
+        "calc": _module(_calc),
+        "pragmatic_arch.domain.cli": dependency_gone,
+    }
+    code, _, err = _run(["sla", "downtime", "--availability", "99"], table)
+    assert code == 0
+    assert (
+        "pa: warning: could not load pragmatic_arch.domain.cli (ModuleNotFoundError: "
+        "No module named 'pragmatic_arch.domain.coverage')"
+    ) in err
+    assert "Traceback" not in err
+    _, _, err = _run(["sla", "downtime", "--availability", "99"], table, debug=True)
+    assert "Traceback" in err
+    assert "skipping" not in err
+
+
+def test_is_absent_module_only_for_the_target_or_its_packages() -> None:
+    def gone(name: str | None) -> ModuleNotFoundError:
+        return ModuleNotFoundError("gone", name=name)
+
+    assert cli.is_absent_module("a.b.cli", gone("a.b.cli"))
+    assert cli.is_absent_module("a.b.cli", gone("a.b"))
+    assert cli.is_absent_module("a.b.cli", gone("a"))
+    assert not cli.is_absent_module("a.b.cli", gone("a.b.other"))
+    assert not cli.is_absent_module("a.b.cli", gone("a.bc"))
+    assert not cli.is_absent_module("a.b.cli", gone(None))
+
+
+def test_real_cli_registers_every_command_without_warnings() -> None:
+    warnings: list[str] = []
+    parser = cli.build_parser(warn=warnings.append)
+    (sub,) = (a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    assert warnings == []
+    assert {
+        "sla",
+        "capacity",
+        "economics",
+        "adr",
+        "decide",
+        "drivers",
+        "context-map",
+        "board",
+        "scan",
+        "review",
+        "stage",
+        "journey",
+        "doctor",
+        "hook",
+    } <= set(sub.choices)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["context-map", "--help"],
+        ["context-map", "validate", "--help"],
+        ["board", "--help"],
+        ["board", "lint", "--help"],
+        ["drivers", "--help"],
+        ["adr", "--help"],
+        ["capacity", "--help"],
+        ["economics", "--help"],
+        ["doctor", "--help"],
+    ],
+)
+def test_real_subcommand_help_exits_zero(argv: list[str]) -> None:
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(argv, stdout=out, stderr=err) == 0
+    assert out.getvalue().startswith("usage: pa.py " + argv[0])
+    assert "warning" not in err.getvalue()
+
+
 def test_broken_modules_warn_and_show_traceback_in_debug() -> None:
     table: dict[str, object] = {"calc": _module(_calc), "broken": RuntimeError("kaboom")}
     code, _, err = _run(["sla", "downtime", "--availability", "99"], table)

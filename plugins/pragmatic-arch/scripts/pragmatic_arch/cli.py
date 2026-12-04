@@ -14,10 +14,12 @@ Behaviour shared by all sub-commands:
 * ``PRAGMATIC_ARCH_DEBUG=1`` adds skip notes and tracebacks on stderr.
 * Exit codes: 0 ok, 1 findings/lint failure (returned by handlers), 2 usage or
   configuration error, 130 interrupted.
-* A feature module that cannot be found yet (``ModuleNotFoundError``) is skipped
-  silently (incremental builds); any other import failure, including ``cannot import
-  name`` API mismatches, prints a one-line warning, with a traceback when
-  ``PRAGMATIC_ARCH_DEBUG=1``.
+* A feature module that does not exist yet (``ModuleNotFoundError`` naming the module
+  itself or one of its packages) is skipped silently (incremental builds). Any other
+  import failure prints a one-line warning, with a traceback when
+  ``PRAGMATIC_ARCH_DEBUG=1``: ``cannot import name`` API mismatches and, importantly, a
+  *present* module whose own imports are missing (otherwise its commands would vanish
+  without a trace).
 * ``pa.py hook <event>`` is fail-open: only the hook runtime is imported, and any
   usage error or exception exits 0 without output (details on stderr only in debug
   mode); an intentional block returned by the handler passes through unchanged.
@@ -86,6 +88,7 @@ __all__ = [
     "command_name",
     "debug_enabled",
     "emit",
+    "is_absent_module",
     "is_hook_invocation",
     "main",
     "output_format",
@@ -163,6 +166,27 @@ def emit(
     clikit.emit(out, command=command_name(args), fmt=fmt, result=result, text=body)
 
 
+def is_absent_module(name: str, exc: ModuleNotFoundError) -> bool:
+    """Tell whether an import failed because the feature module itself does not exist.
+
+    Args:
+        name: Dotted name of the feature module being imported.
+        exc: The error raised while importing it.
+
+    Returns:
+        ``True`` when ``exc.name`` is ``name`` or one of its parent packages; ``False``
+        when a module that ``name`` imports is missing (a real defect to report).
+
+    Examples:
+        >>> is_absent_module("pkg.cli", ModuleNotFoundError("x", name="pkg"))
+        True
+        >>> is_absent_module("pkg.cli", ModuleNotFoundError("x", name="pkg.helpers"))
+        False
+    """
+    missing = exc.name or ""
+    return bool(missing) and (name == missing or name.startswith(f"{missing}."))
+
+
 def _load(name: str, import_module: ImportModule, warn: Warn, debug: bool) -> Any:
     """Import one feature module, reporting problems through ``warn``.
 
@@ -177,11 +201,12 @@ def _load(name: str, import_module: ImportModule, warn: Warn, debug: bool) -> An
     """
     try:
         return import_module(name)
-    except ModuleNotFoundError as exc:
-        # Not built yet (incremental builds): stay quiet unless debugging.
-        if debug:
-            warn(f"skipping {name}: {exc}")
     except Exception as exc:  # broken module or API mismatch: never disable the others
+        if isinstance(exc, ModuleNotFoundError) and is_absent_module(name, exc):
+            # Not built yet (incremental builds): stay quiet unless debugging.
+            if debug:
+                warn(f"skipping {name}: {exc}")
+            return None
         warn(f"warning: could not load {name} ({type(exc).__name__}: {exc})")
         if debug:
             warn(traceback.format_exc().rstrip())

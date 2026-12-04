@@ -1,0 +1,13 @@
+# Normalise every text file to LF in the repository and in checkouts on every OS:
+# the POSIX launcher (scripts/pa) and hook scripts break with CRLF, and evals match line numbers.
+* text eol=lf
+
+# Binary artifacts: never touch their bytes.
+*.bundle binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.zip binary
+*.gz binary

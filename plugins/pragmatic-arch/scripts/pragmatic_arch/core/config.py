@@ -53,10 +53,15 @@ DEFAULT_THRESHOLDS: Mapping[str, float] = MappingProxyType(
     {
         # history
         "branch_max_age_days": 2,
+        "branch_high_age_days": 14,
         "hotspot_top_n": 10,
+        "hotspot_min_commits": 5,
+        "hotspot_min_fixes": 3,
         "silo_share": 0.8,
         "silo_min_commits": 20,
         "cochange_share": 0.3,
+        "cochange_min_commits": 5,
+        "cfr_window_days": 7,
         # release
         "stale_flag_days": 90,
         # modules
@@ -66,6 +71,7 @@ DEFAULT_THRESHOLDS: Mapping[str, float] = MappingProxyType(
         "deployables_per_dev": 1.0,
         # domain_model
         "max_conditionals": 8,
+        "anemic_min_mutators": 2,
         # review pipeline: analyzers slower than this are reported
         "analyzer_budget_s": 20.0,
     }

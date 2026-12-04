@@ -1,21 +1,35 @@
-"""Where pragmatic-arch keeps its own files: plugin data, per-repo cache, hook state.
+r"""Where pragmatic-arch keeps its own files: plugin home, per-repo cache, hook state.
 
 Nothing the plugin generates for itself lives inside the user's repository: a cloned
 repository could otherwise plant a forged cache that the SessionStart hook would inject
 into the model's context (R4 enterprise review). Layout::
 
-    <plugin data>/cache/<sha256(realpath(root))[:16]>/last-review.json
-    <plugin data>/state/<session>.jsonl
-    <plugin data>/policy.json            (optional organisation policy)
+    <plugin home>/cache/<sha256(realpath(root))[:16]>/last-review.json
+    <plugin home>/state/<session>.jsonl
+    <plugin home>/policy.json            (optional organisation policy)
 
-``<plugin data>`` is ``$CLAUDE_PLUGIN_DATA`` when Claude Code provides it, else
-``%LOCALAPPDATA%/pragmatic-arch`` on Windows or ``$XDG_DATA_HOME/pragmatic-arch``
-(``~/.local/share/pragmatic-arch``) elsewhere.
+``<plugin home>`` is ``$PRAGMATIC_ARCH_HOME`` when set, else the per-user data directory
+of the operating system:
+
+* Linux and other POSIX systems: ``$XDG_DATA_HOME/pragmatic-arch`` (only when absolute,
+  as the XDG spec requires), else ``~/.local/share/pragmatic-arch``;
+* macOS: ``~/Library/Application Support/pragmatic-arch``;
+* Windows: ``%LOCALAPPDATA%\pragmatic-arch``, else ``~/AppData/Local/pragmatic-arch``.
+
+Why not ``$CLAUDE_PLUGIN_DATA``: Claude Code exports it to hook processes but not to the
+Bash tool, which is how commands and agents run ``pa``. Using it made ``pa review`` write
+its cache to one directory while the SessionStart hook and ``pa doctor`` read another,
+and let the organisation policy differ between hooks and commands. Every process must
+resolve the same directory from what both environments share, so the location depends
+only on ``PRAGMATIC_ARCH_HOME``, the home directory and the platform.
+``PRAGMATIC_ARCH_POLICY`` still overrides the policy file alone.
 
 Examples:
-    >>> plugin_data_dir({"CLAUDE_PLUGIN_DATA": "/data"}).as_posix()
+    >>> plugin_home({"PRAGMATIC_ARCH_HOME": "/data"}).as_posix()
     '/data'
-    >>> review_cache_path("/repo", {"CLAUDE_PLUGIN_DATA": "/data"}).name
+    >>> plugin_home({"HOME": "/home/ada"}, platform="linux").as_posix()
+    '/home/ada/.local/share/pragmatic-arch'
+    >>> review_cache_path("/repo", {"PRAGMATIC_ARCH_HOME": "/data"}).name
     'last-review.json'
 """
 
@@ -23,11 +37,13 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
-DATA_ENV = "CLAUDE_PLUGIN_DATA"
+HOME_ENV = "PRAGMATIC_ARCH_HOME"
+"""Environment variable that pins the plugin home (tests, CI, shared machines)."""
 POLICY_ENV = "PRAGMATIC_ARCH_POLICY"
 APP_DIR = "pragmatic-arch"
 CACHE_FILENAME = "last-review.json"
@@ -54,25 +70,78 @@ def _home(env: Mapping[str, str]) -> Path:
         return Path(tempfile.gettempdir())
 
 
-def plugin_data_dir(env: Mapping[str, str], *, is_windows: bool | None = None) -> Path:
-    """Locate the plugin's private data directory.
+def _windows_base(env: Mapping[str, str]) -> Path:
+    """Return the per-user local application-data directory on Windows.
 
     Args:
         env: Environment mapping.
-        is_windows: Platform override (defaults to ``os.name == "nt"``).
+
+    Returns:
+        ``%LOCALAPPDATA%``, else ``<home>/AppData/Local``.
+    """
+    local = env.get("LOCALAPPDATA")
+    return Path(local) if local else _home(env) / "AppData" / "Local"
+
+
+def _macos_base(env: Mapping[str, str]) -> Path:
+    """Return the per-user application-support directory on macOS.
+
+    Args:
+        env: Environment mapping.
+
+    Returns:
+        ``<home>/Library/Application Support``.
+    """
+    return _home(env) / "Library" / "Application Support"
+
+
+def _xdg_base(env: Mapping[str, str]) -> Path:
+    """Return the XDG data directory (Linux and other POSIX systems).
+
+    Args:
+        env: Environment mapping.
+
+    Returns:
+        ``$XDG_DATA_HOME`` when it is absolute (relative values are invalid per the XDG
+        spec and would differ between working directories), else ``<home>/.local/share``.
+    """
+    xdg = env.get("XDG_DATA_HOME")
+    if xdg and Path(xdg).is_absolute():
+        return Path(xdg)
+    return _home(env) / ".local" / "share"
+
+
+_PLATFORM_BASES: Mapping[str, Callable[[Mapping[str, str]], Path]] = {
+    "win32": _windows_base,
+    "darwin": _macos_base,
+}
+"""Data-directory strategy per ``sys.platform`` value (anything else uses XDG)."""
+
+
+def plugin_home(env: Mapping[str, str], *, platform: str | None = None) -> Path:
+    """Locate the plugin home: one directory for hooks and commands alike.
+
+    Args:
+        env: Environment mapping (``PRAGMATIC_ARCH_HOME`` wins; ``CLAUDE_PLUGIN_DATA`` is
+            deliberately ignored, see the module docstring).
+        platform: ``sys.platform``-style name (defaults to the running platform).
 
     Returns:
         The directory (not created).
+
+    Examples:
+        >>> plugin_home({"LOCALAPPDATA": "C:/L"}, platform="win32").as_posix()
+        'C:/L/pragmatic-arch'
     """
-    explicit = env.get(DATA_ENV)
+    explicit = env.get(HOME_ENV)
     if explicit:
         return Path(explicit)
-    windows = os.name == "nt" if is_windows is None else is_windows
-    if windows:
-        base = env.get("LOCALAPPDATA") or str(_home(env) / "AppData" / "Local")
-    else:
-        base = env.get("XDG_DATA_HOME") or str(_home(env) / ".local" / "share")
-    return Path(base) / APP_DIR
+    system = sys.platform if platform is None else platform
+    return _PLATFORM_BASES.get(system, _xdg_base)(env) / APP_DIR
+
+
+plugin_data_dir = plugin_home
+"""Backward-compatible name of :func:`plugin_home` (hooks and doctor import it)."""
 
 
 def repo_key(root: Path | str) -> str:
@@ -96,9 +165,9 @@ def cache_dir(root: Path | str, env: Mapping[str, str]) -> Path:
         env: Environment mapping.
 
     Returns:
-        ``<plugin data>/cache/<repo key>``.
+        ``<plugin home>/cache/<repo key>``.
     """
-    return plugin_data_dir(env) / "cache" / repo_key(root)
+    return plugin_home(env) / "cache" / repo_key(root)
 
 
 def review_cache_path(root: Path | str, env: Mapping[str, str]) -> Path:
@@ -121,9 +190,9 @@ def state_dir(env: Mapping[str, str]) -> Path:
         env: Environment mapping.
 
     Returns:
-        ``<plugin data>/state``.
+        ``<plugin home>/state``.
     """
-    return plugin_data_dir(env) / "state"
+    return plugin_home(env) / "state"
 
 
 def policy_path(env: Mapping[str, str]) -> Path:
@@ -136,7 +205,7 @@ def policy_path(env: Mapping[str, str]) -> Path:
         Path of the (possibly missing) policy file.
     """
     explicit = env.get(POLICY_ENV)
-    return Path(explicit) if explicit else plugin_data_dir(env) / POLICY_FILENAME
+    return Path(explicit) if explicit else plugin_home(env) / POLICY_FILENAME
 
 
 def ensure_private_dir(path: Path) -> Path:

@@ -2,7 +2,7 @@
 
 A cloned repository controls ``.pragmatic-arch.json``, so a hostile or careless one could
 turn security hooks off or ignore everything. An administrator can ship a policy file
-(``$PRAGMATIC_ARCH_POLICY`` or ``<plugin data>/policy.json``)::
+(``$PRAGMATIC_ARCH_POLICY`` or ``<plugin home>/policy.json``)::
 
     {"min_security_block": "secrets", "locked_rules": ["SEC-SECRET-*"], "max_ignore_globs": 20}
 
@@ -88,7 +88,7 @@ def load_policy(env: Mapping[str, str]) -> Policy:
     """Load the organisation policy; a missing file means no floors.
 
     Args:
-        env: Environment (``PRAGMATIC_ARCH_POLICY``, ``CLAUDE_PLUGIN_DATA``...).
+        env: Environment (``PRAGMATIC_ARCH_POLICY``, ``PRAGMATIC_ARCH_HOME``...).
 
     Returns:
         The policy.

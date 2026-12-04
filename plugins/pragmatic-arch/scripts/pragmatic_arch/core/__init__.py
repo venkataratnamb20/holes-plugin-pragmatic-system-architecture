@@ -8,7 +8,7 @@ Modules:
     metrics: typed metric contracts per analyzer.
     fs: repository snapshot (git or directory listing) and safe text sources.
     globs: the single glob implementation.
-    paths: plugin data, per-repository cache and hook state locations.
+    paths: plugin home, per-repository cache and hook state locations.
     config: ``.pragmatic-arch.json`` parsing and validation.
     policy: organisation floors applied on top of project configuration.
     errors: shared exceptions.

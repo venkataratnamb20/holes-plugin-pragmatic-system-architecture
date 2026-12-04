@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from pragmatic_arch.analyzers import ANALYZER_MODULES, load_analyzers_with_errors
 from pragmatic_arch.core.config import (
     ADR_DIR_CANDIDATES,
     CONFIG_FILENAME,
@@ -80,6 +81,29 @@ def test_default_thresholds_cover_spec_keys() -> None:
         "max_conditionals",
     }
     assert expected <= set(DEFAULT_THRESHOLDS)
+
+
+def test_default_thresholds_list_the_analyzer_tuning_keys() -> None:
+    assert {
+        "branch_high_age_days": 14,
+        "hotspot_min_commits": 5,
+        "hotspot_min_fixes": 3,
+        "cochange_min_commits": 5,
+        "cfr_window_days": 7,
+        "anemic_min_mutators": 2,
+    }.items() <= dict(DEFAULT_THRESHOLDS).items()
+
+
+def test_default_thresholds_agree_with_the_analyzers() -> None:
+    specs, _errors = load_analyzers_with_errors(ANALYZER_MODULES, strict=False)
+    assert {"history", "domain_model"} <= {s.name for s in specs}
+    disagreements = {
+        (spec.name, key): (value, DEFAULT_THRESHOLDS[key])
+        for spec in specs
+        for key, value in spec.thresholds.items()
+        if key in DEFAULT_THRESHOLDS and DEFAULT_THRESHOLDS[key] != value
+    }
+    assert disagreements == {}
 
 
 def test_parse_full_config() -> None:

@@ -67,9 +67,9 @@ def test_apply_policy_leaves_compliant_configs_alone() -> None:
 
 
 def test_load_policy_from_env_path_and_data_dir(tmp_path: Path) -> None:
-    assert load_policy({"CLAUDE_PLUGIN_DATA": str(tmp_path)}) == Policy()
+    assert load_policy({"PRAGMATIC_ARCH_HOME": str(tmp_path)}) == Policy()
     (tmp_path / "policy.json").write_text('{"max_ignore_globs": 1}', encoding="utf-8")
-    assert load_policy({"CLAUDE_PLUGIN_DATA": str(tmp_path)}).max_ignore_globs == 1
+    assert load_policy({"PRAGMATIC_ARCH_HOME": str(tmp_path)}).max_ignore_globs == 1
     explicit = tmp_path / "org.json"
     explicit.write_text('{"locked_rules": ["X-Y"]}', encoding="utf-8")
     policy = load_policy({"PRAGMATIC_ARCH_POLICY": str(explicit)})

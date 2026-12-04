@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Tool caches
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# pragmatic-arch: legacy in-repo review cache (now kept in the plugin data dir).
+# The shared baseline (.pragmatic-arch/baseline.json) is intentionally NOT ignored.
+.pragmatic-arch/cache/
+
+# Evals: keep committed results, ignore scratch files
+evals/results/*.tmp
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings may hold personal paths or secrets
+.claude/settings.local.json

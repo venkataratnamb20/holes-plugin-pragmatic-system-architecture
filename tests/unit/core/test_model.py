@@ -63,7 +63,7 @@ def test_categories_contain_every_spec_category() -> None:
     }
     assert expected <= CATEGORIES
     assert isinstance(CATEGORIES, frozenset)
-    assert len(CATEGORIES) == 44
+    assert len(CATEGORIES) == 45
     assert {
         "release-strategy",
         "missing-idempotency",
@@ -72,6 +72,14 @@ def test_categories_contain_every_spec_category() -> None:
         "security-other",
     } <= CATEGORIES
     assert "deployment-strategy" not in CATEGORIES
+
+
+def test_domain_discovery_category_files_workshop_lint_findings() -> None:
+    # Book Step 2: Event Storming boards and domain stories are discovery artifacts, not
+    # configuration; their lint findings get their own category.
+    assert "domain-discovery" in CATEGORIES
+    finding = _finding(rule_id="ES-NOT-PAST-TENSE", category="domain-discovery", step=2)
+    assert finding.category == "domain-discovery"
 
 
 def test_step_titles_cover_steps_zero_to_eight() -> None:

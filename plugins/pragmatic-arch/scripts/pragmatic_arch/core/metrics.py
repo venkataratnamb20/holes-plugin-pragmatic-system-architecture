@@ -48,11 +48,17 @@ class DatabaseMetrics(TypedDict, total=False):
 
 
 class MessagingMetrics(TypedDict, total=False):
-    """``messaging`` analyzer (Steps 4, 7)."""
+    """``messaging`` analyzer (Steps 4, 7).
+
+    ``transport`` is ``external`` (a broker), ``in-process`` (in-memory buses only) or
+    ``none``; ``in_process_buses`` names the in-memory buses found.
+    """
 
     brokers: list[str]
+    in_process_buses: list[str]
     outbox_present: bool
     inbox_present: bool
+    transport: str
     partial: bool
 
 
@@ -94,12 +100,56 @@ class TierCounts(TypedDict, total=False):
     other: int
 
 
+class ProcessCoverage(TypedDict, total=False):
+    """Business-critical processes with and without an E2E/smoke test."""
+
+    total: int
+    covered: list[str]
+    missing: list[str]
+
+
+class ModuleVerdict(TypedDict, total=False):
+    """One module's test mix judged against its domain complexity.
+
+    ``complexity`` and ``recommended`` are ``None`` when the complexity is unknown;
+    ``verdict`` is ``match``, ``acceptable``, ``mismatch`` or ``unknown``.
+    """
+
+    complexity: str | None
+    shape: str
+    recommended: str | None
+    verdict: str
+
+
+class ShapeProfile(TypedDict, total=False):
+    """Codebase traits that change the recommended test shape."""
+
+    legacy: bool
+    greenfield: bool
+    api_centric: bool
+    distributed: bool
+
+
 class ShapeMetrics(TypedDict, total=False):
-    """``tests_shape`` analyzer (Step 6); named without a ``Test`` prefix for pytest."""
+    """``tests_shape`` analyzer (Step 6); named without a ``Test`` prefix for pytest.
+
+    Beyond the SPEC keys: the recommended shape and why, cases counted outside the shape
+    (``separate``: architecture, performance, contract), file counts, the files whose
+    tier was guessed with low confidence (at most 20), per-module verdicts, the codebase
+    profile and, when the docs list critical processes, their E2E coverage.
+    """
 
     shape: str
     counts: TierCounts
     per_module: dict[str, TierCounts]
+    recommended_shape: str
+    recommended_reason: str
+    critical_processes_covered: ProcessCoverage
+    separate: dict[str, int]
+    test_files: int
+    low_confidence_files: list[str]
+    module_verdicts: dict[str, ModuleVerdict]
+    profile: ShapeProfile
     partial: bool
 
 
@@ -112,12 +162,17 @@ class Hotspot(TypedDict, total=False):
 
 
 class Dora(TypedDict, total=False):
-    """DORA proxies derived from history (Extra 1)."""
+    """DORA proxies derived from history (Extra 1).
+
+    ``missing`` maps each metric reported as ``None`` to the reason it could not be
+    computed (shallow clone, no release tags, no incident records...).
+    """
 
     deploy_freq_per_week: float | None
     lead_time_days_p50: float | None
     change_failure_rate: float | None
     mttr: float | None
+    missing: dict[str, str]
 
 
 class HistoryMetrics(TypedDict, total=False):

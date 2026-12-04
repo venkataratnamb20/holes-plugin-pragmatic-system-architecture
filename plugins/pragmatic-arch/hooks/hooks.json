@@ -1,0 +1,108 @@
+{
+  "description": "pragmatic-arch guardrails: secret and risky-command guards in every project; quiet architecture facts, nudges and ADR reminders only in opted-in projects. Profiles via plugin options hooks_enabled / hook_profile (minimal|standard|strict).",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook session-start",
+            "timeout": 10,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook user-prompt",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook pre-write",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git add *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook pre-bash git-add",
+            "timeout": 5,
+            "onFailure": "continue"
+          },
+          {
+            "type": "command",
+            "if": "Bash(curl *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook pre-bash curl",
+            "timeout": 5,
+            "onFailure": "continue"
+          },
+          {
+            "type": "command",
+            "if": "Bash(wget *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook pre-bash wget",
+            "timeout": 5,
+            "onFailure": "continue"
+          },
+          {
+            "type": "command",
+            "if": "Bash(terraform *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook pre-bash terraform",
+            "timeout": 5,
+            "onFailure": "continue"
+          },
+          {
+            "type": "command",
+            "if": "Bash(pip *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook pre-bash pip",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook post-write",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pa\" hook stop",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ]
+  }
+}

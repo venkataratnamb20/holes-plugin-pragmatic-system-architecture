@@ -188,6 +188,20 @@ def test_review_writes_cache_and_outputs(project: Path, tmp_path: Path) -> None:
     assert saved["summary"] == cache["summary"]
 
 
+def test_review_cache_written_from_bash_is_found_from_a_hook_environment(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The Bash tool running `pa review` has neither variable; hooks get CLAUDE_PLUGIN_DATA.
+    monkeypatch.delenv("PRAGMATIC_ARCH_HOME")
+    monkeypatch.delenv("CLAUDE_PLUGIN_DATA")
+    assert _pa("review", "--path", str(project))[0] == 0
+    hook_env = {**os.environ, "CLAUDE_PLUGIN_DATA": str(tmp_path / "claude-data")}
+    cached = review.cache_path(project, hook_env)
+    assert cached.is_file()
+    assert Path(os.environ["HOME"]) in cached.parents
+    assert not (tmp_path / "claude-data").exists()
+
+
 def test_review_inline_suppression_and_disabled_rules(project: Path) -> None:
     (project / "app/db.py").write_text(
         "def get(q):\n    cursor.execute(q)  # pa-ignore[SEC-SQLI]: q is a constant\n"

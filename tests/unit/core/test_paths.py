@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
 
 from pragmatic_arch.core import paths
 from pragmatic_arch.core.paths import (
+    HOME_ENV,
     atomic_write_text,
     cache_dir,
     ensure_private_dir,
     plugin_data_dir,
+    plugin_home,
     policy_path,
     repo_key,
     review_cache_path,
@@ -22,35 +25,67 @@ from pragmatic_arch.core.paths import (
 
 
 @pytest.mark.parametrize(
-    ("env", "windows", "expected"),
+    ("env", "platform", "expected"),
     [
-        ({"CLAUDE_PLUGIN_DATA": "/plugin/data"}, False, "/plugin/data"),
-        ({"XDG_DATA_HOME": "/xdg"}, False, "/xdg/pragmatic-arch"),
-        ({"HOME": "/home/ada"}, False, "/home/ada/.local/share/pragmatic-arch"),
+        ({"PRAGMATIC_ARCH_HOME": "/pa/home", "XDG_DATA_HOME": "/xdg"}, "linux", "/pa/home"),
+        ({"PRAGMATIC_ARCH_HOME": "C:/pa", "LOCALAPPDATA": "C:/L"}, "win32", "C:/pa"),
+        ({"XDG_DATA_HOME": "/xdg", "HOME": "/home/ada"}, "linux", "/xdg/pragmatic-arch"),
+        (
+            {"XDG_DATA_HOME": "rel/xdg", "HOME": "/home/ada"},
+            "linux",
+            "/home/ada/.local/share/pragmatic-arch",
+        ),
+        ({"HOME": "/home/ada"}, "linux", "/home/ada/.local/share/pragmatic-arch"),
+        ({"HOME": "/home/ada"}, "freebsd14", "/home/ada/.local/share/pragmatic-arch"),
+        (
+            {"HOME": "/Users/ada", "XDG_DATA_HOME": "/xdg"},
+            "darwin",
+            "/Users/ada/Library/Application Support/pragmatic-arch",
+        ),
         (
             {"LOCALAPPDATA": "C:/Users/ada/AppData/Local"},
-            True,
+            "win32",
             "C:/Users/ada/AppData/Local/pragmatic-arch",
         ),
-        ({"USERPROFILE": "C:/Users/ada"}, True, "C:/Users/ada/AppData/Local/pragmatic-arch"),
+        ({"USERPROFILE": "C:/Users/ada"}, "win32", "C:/Users/ada/AppData/Local/pragmatic-arch"),
     ],
 )
-def test_plugin_data_dir(env: dict[str, str], windows: bool, expected: str) -> None:
-    assert plugin_data_dir(env, is_windows=windows).as_posix() == expected
+def test_plugin_home_per_platform(env: dict[str, str], platform: str, expected: str) -> None:
+    assert plugin_home(env, platform=platform).as_posix() == expected
 
 
-def test_plugin_data_dir_falls_back_to_real_home_then_temp(
+def test_plugin_home_ignores_claude_plugin_data() -> None:
+    # Hooks get CLAUDE_PLUGIN_DATA, the Bash tool running `pa` does not: both must agree.
+    hook_env = {"HOME": "/home/ada", "CLAUDE_PLUGIN_DATA": "/claude/data/pragmatic-arch"}
+    bash_env = {"HOME": "/home/ada"}
+    assert plugin_home(hook_env, platform="linux") == plugin_home(bash_env, platform="linux")
+    assert state_dir(hook_env) == state_dir(bash_env)
+    assert policy_path(hook_env) == policy_path(bash_env)
+    assert review_cache_path("/repo", hook_env) == review_cache_path("/repo", bash_env)
+
+
+def test_plugin_home_defaults_to_the_running_platform() -> None:
+    env = {"HOME": "/home/ada", "USERPROFILE": "/home/ada", "LOCALAPPDATA": "/local"}
+    assert plugin_home(env) == plugin_home(env, platform=sys.platform)
+
+
+def test_plugin_data_dir_is_a_stable_alias() -> None:
+    assert plugin_data_dir is plugin_home
+    assert HOME_ENV == "PRAGMATIC_ARCH_HOME"
+
+
+def test_plugin_home_falls_back_to_real_home_then_temp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    assert plugin_data_dir({}, is_windows=False) == tmp_path / ".local/share/pragmatic-arch"
+    assert plugin_home({}, platform="linux") == tmp_path / ".local/share/pragmatic-arch"
 
     def no_home(cls: type) -> Path:
         raise RuntimeError("no home")
 
     monkeypatch.setattr(Path, "home", classmethod(no_home))
     monkeypatch.setattr(paths.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
-    assert plugin_data_dir({}, is_windows=False) == tmp_path / "tmp/.local/share/pragmatic-arch"
+    assert plugin_home({}, platform="linux") == tmp_path / "tmp/.local/share/pragmatic-arch"
 
 
 def test_cache_dir_is_keyed_by_resolved_root(tmp_path: Path) -> None:
@@ -58,7 +93,7 @@ def test_cache_dir_is_keyed_by_resolved_root(tmp_path: Path) -> None:
     real.mkdir()
     alias = tmp_path / "alias"
     alias.symlink_to(real)
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "data")}
     assert repo_key(real) == repo_key(alias)
     assert len(repo_key(real)) == 16
     assert cache_dir(alias, env) == tmp_path / "data" / "cache" / repo_key(real)
@@ -67,7 +102,7 @@ def test_cache_dir_is_keyed_by_resolved_root(tmp_path: Path) -> None:
 
 
 def test_state_and_policy_paths(tmp_path: Path) -> None:
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path)}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path)}
     assert state_dir(env) == tmp_path / "state"
     assert policy_path(env) == tmp_path / "policy.json"
     assert policy_path({**env, "PRAGMATIC_ARCH_POLICY": "/etc/pa.json"}) == Path("/etc/pa.json")

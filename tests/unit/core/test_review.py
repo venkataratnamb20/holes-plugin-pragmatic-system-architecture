@@ -262,7 +262,7 @@ def test_stage_problems_are_recorded_not_raised(
 
 
 def test_review_caches_outside_the_repository(repo: Path, context: Context, tmp_path: Path) -> None:
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "data")}
     report = review.run_review(
         repo,
         default_config(),
@@ -287,7 +287,7 @@ def test_review_caches_outside_the_repository(repo: Path, context: Context, tmp_
     assert review.cache_path(repo, os.environ).exists()
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x", encoding="utf-8")
-    assert review.save_cache(repo, report, {"CLAUDE_PLUGIN_DATA": str(blocker)}) is None
+    assert review.save_cache(repo, report, {"PRAGMATIC_ARCH_HOME": str(blocker)}) is None
 
 
 def test_analyzers_see_prior_results_deadline_and_lazy_facts(repo: Path, context: Context) -> None:

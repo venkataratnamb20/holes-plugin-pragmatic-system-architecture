@@ -1,0 +1,133 @@
+---
+name: deployment-strategy
+description: "Use when choosing monolith, modular monolith or microservices, deciding whether to split or extract a service, or when 'microservices', 'distributed monolith' or 'one deployable or many' comes up. Scores driver, counter-force and readiness matrices (`pa decide deployment`); drafts the ADR."
+user-invocable: false
+---
+
+# Deployment strategy (book Step 4)
+
+Goal: decide whether the system ships as ONE deployment unit or SEVERAL, justify it with this
+project's drivers and numbers, and leave an ADR plus revisit triggers behind.
+
+## Hard rules
+
+1. **Start with one deployment unit** (a modular monolith). Distribution is earned by this
+   project's numbers, never by fashion, a conference talk or another company's choice.
+2. **The book's rule:** when **at least two** of the six factors below are present, moving
+   parts out often pays off. Fewer than two → one unit, and every factor becomes a revisit
+   trigger with a metric and a threshold.
+3. **Extract part by part.** Even when the rule fires, move one module at a time (the hot or
+   fast-changing one). Never a big-bang split, never microservices "to be ready".
+4. **Decide with numbers and P&L:** users, RPS (average and peak), teams, data volume,
+   whole-app scaling cost vs one-time extraction cost. If extraction costs more than about a
+   year of whole-app scaling, it rarely makes sense. Compute with `pa`, never in your head.
+5. **Always print the counter-forces and the heavy-operation exception** next to the verdict,
+   even when they do not change it.
+6. **Label provenance.** The six factors, the counter-forces and "at least two" are the
+   book's. The 0/1/2 scores, readiness percentages, MM/RG thresholds and the four verdict
+   names are plugin defaults: write "(plugin default)" whenever you quote them.
+7. Modules in one process never call each other over HTTP; one service never reads another
+   service's tables. No broker, gateway or orchestrator without a present problem and an ADR.
+
+## The six factors (book) and what pushes back
+
+| ID | Factor | Evidence to look for |
+|---|---|---|
+| MS1 | Known numbers (e.g. replacing a legacy app with ~1M heavy users) | measured or legacy load |
+| MS2 | Going off the scale: scaling the whole unit stops paying | cost trend vs extraction cost |
+| MS3 | Change frequency: a few modules change far more, yet every release ships all | git churn per module |
+| MS4 | High usage of one module (a single hotspot) | per-route or per-module traffic share |
+| MS5 | Different security requirements for one area | data classification, compliance scope |
+| MS6 | Number of teams (one team of about 5 copes with one codebase) | org chart, CODEOWNERS |
+
+**Counter-forces toward one unit** (book heuristics): many unknowns or volatile requirements;
+average numbers (several thousand to a dozen thousand users, short operations); a single team;
+no distributed-systems experience; full ownership of infrastructure. The running case adds a
+short deadline, a capped budget and no existing infrastructure.
+
+**Heavy-operation exception** (book): few users but long, heavy operations (about 1,000
+devices each syncing 5–50 GB for up to 15 minutes) may not fit one unit even though the user
+count looks average.
+
+**Readiness gates** (book prerequisites for distribution): observability; retry, timeout and
+partition plan for sync calls; broker on 3 instances; outbox, inbox and DLQ; gateway with more
+than one instance; database replica; team skills; infrastructure ownership.
+
+## Procedure
+
+1. **Load earlier steps.** Read the `drivers`, `domain` and `environment` blocks under
+   `docs/architecture/` (and `context-map.json`). Ask only for missing facts: contexts, users,
+   RPS average and peak, SLA, team size, skill matrix, infra team, budget, deadline, regulation.
+2. **Team skill matrix**: topics (modular monolith, microservices, brokers, REST, ...) ×
+   people, each cell Expert / OK / No idea, Total = OK or better. A low total on distribution
+   topics is a technical constraint.
+3. **Classify the key facts** as FR, QA, TC or BC and pick the key drivers (often Simplicity,
+   Performance, Cost-efficiency, Availability), one justification each.
+4. **First pass from the docs**: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide deployment --from-docs`.
+   It pre-fills counter-forces and gates from the blocks; read which items it left unknown.
+5. **Brownfield evidence**: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan deployment database messaging --format json`
+   (deployables, shared tables and connections, sync chains, lock-step CI, broker/outbox state)
+   and `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan history` (module churn for MS3).
+6. **Score the matrices with evidence** into `docs/architecture/deployment-answers.json`
+   ([references/answers-schema.md](references/answers-schema.md)), then run
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide deployment --answers docs/architecture/deployment-answers.json`.
+7. **When MS2 or MS4 is in play, put money on it**:
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" economics payback --current-monthly 10000 --new-monthly 1000 --migration-cost 10000 --extra-monthly 500`
+   (whole-app scaling cost now vs after extracting the hot module; replace the figures).
+8. **State the verdict in plain words**: "N of 6 factors present (book rule: at least 2)",
+   then counter-forces, heavy-operation check, readiness, extraction candidates.
+9. **Communication**: list every interaction, classify it command / query / event, and choose
+   sync or async with the two questions in the `messaging-reliability` skill.
+10. **Record**: ADR via `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Deploy as a single unit (modular monolith)"`,
+    filled from [references/adr-template.md](references/adr-template.md), plus
+    `docs/architecture/deployment.md` with the block below. Every absent factor becomes a
+    revisit trigger (metric + threshold).
+
+Verdicts (plugin defaults encoding the book's default and rule): `single-unit`,
+`monolith-prepare-to-extract`, `extract-triggering-modules`, `microservices`. Logic and the
+extraction-candidate ranking: [references/scoring-matrices.md](references/scoring-matrices.md).
+
+## `pa` calls
+
+```sh
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide deployment --help
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide deployment --from-docs
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide deployment --answers docs/architecture/deployment-answers.json --format json
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan deployment database messaging --format json
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan history
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" economics payback --current-monthly 10000 --new-monthly 1000 --migration-cost 10000 --extra-monthly 500
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" capacity instances --rps 730 --latency-ms 100 --threads-per-instance 4
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" sla composite --expr "serial(99.5, 99.5, 99.5)"
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Deploy as a single unit (modular monolith)"
+```
+
+`--help` prints the answers schema the installed version accepts; if it differs from the
+reference file, `--help` wins. `sla composite` puts a number on a synchronous chain: three
+services at 99.5% each give roughly 98.5% together.
+
+## Artifact: `docs/architecture/deployment.md`
+
+Human sections (decision summary, drivers, scorecard, module or service map, communication
+matrix, revisit triggers) plus exactly one machine-readable block, read by `journey`,
+`decide release` and `stage`:
+
+```pragmatic-arch deployment
+{"verdict": "single-unit", "instances": 1,
+ "communication": [{"from": "patient-treatment", "to": "invoicing", "style": "event", "sync": false},
+                   {"from": "invoicing", "to": "drug-prescription", "style": "query", "sync": true}],
+ "revisit_triggers": ["a second team joins (MS6)", "one module above 40% of traffic (MS4)"]}
+```
+
+## Read when…
+
+- [references/scoring-matrices.md](references/scoring-matrices.md): scoring Matrices A/B/C,
+  explaining a verdict, ranking extraction candidates, the book's worked case.
+- [references/answers-schema.md](references/answers-schema.md): writing the answers JSON or
+  checking what `--from-docs` derives from each block.
+- [references/adr-template.md](references/adr-template.md): drafting the ADR and
+  `deployment.md`.
+- [references/microservices.md](references/microservices.md): the verdict is distributed, or
+  existing services need review: boundaries, deploying, scaling, database per service,
+  gateway, communication, distributed-monolith smells, extraction procedure.
+
+Method: *Master Software Architecture* by Maciej 'MJ' Jedrzejewski.

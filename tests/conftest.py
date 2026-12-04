@@ -13,6 +13,8 @@ Fixtures:
     fake_git_history: a runner that answers ``gitio.is_repo/log/tags/branches`` from
         objects: ``fake_git_history(commits=[Commit(...)], tags=[Ref(...)])``. ``log``
         honours ``--max-count`` and ``--since`` so analyzers see realistic slices.
+        ``rev-parse --is-shallow-repository`` answers ``false`` (a full clone) unless
+        ``shallow=True``; any other ``rev-parse`` answers ``true``.
     fixed_now: ``datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)`` — never use the real clock.
     context: ``Context(git=None, now=fixed_now)`` for analyzers that do not need git.
     make_snapshot: in-memory snapshot, no disk:
@@ -28,8 +30,10 @@ Analyzer tests typically do::
         root = make_repo({"src/a.py": "..."})
         result = ANALYZER(snapshot(root), parse_config({}), context)
 
-An autouse fixture points ``CLAUDE_PLUGIN_DATA`` at a temp dir and clears
-``PRAGMATIC_ARCH_POLICY``/``_NOW``/``_DEBUG`` so no test touches real user data.
+An autouse fixture points ``HOME`` and ``PRAGMATIC_ARCH_HOME`` (the plugin home: cache,
+state, policy) at a temp dir and clears ``PRAGMATIC_ARCH_POLICY``/``_NOW``/``_DEBUG`` so no
+test touches real user data. Point a test at its own plugin home with
+``{"PRAGMATIC_ARCH_HOME": str(tmp_path)}``; ``CLAUDE_PLUGIN_DATA`` is ignored by the code.
 
 Hypothesis runs with the ``deterministic`` profile (derandomised, no deadline) unless
 ``HYPOTHESIS_PROFILE`` selects another registered profile.
@@ -49,6 +53,7 @@ from hypothesis import HealthCheck, settings
 
 from pragmatic_arch.core.fs import RepoSnapshot, snapshot_from_texts
 from pragmatic_arch.core.gitio import Commit, GitError, Ref, format_log, format_refs
+from pragmatic_arch.core.paths import HOME_ENV, plugin_home
 from pragmatic_arch.core.registry import Context
 
 settings.register_profile(
@@ -79,14 +84,29 @@ def _write_tree(root: Path, files: FileTree) -> Path:
 def _isolated_plugin_environment(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Keep every test away from the developer's real plugin data, policy and clock.
+    """Keep every test away from the developer's real plugin home, policy and clock.
 
-    ``CLAUDE_PLUGIN_DATA`` points at a fresh temp dir (caches, state, policy) and the
-    policy/clock/debug overrides are cleared; tests opt back in with ``monkeypatch``.
+    ``HOME``/``USERPROFILE`` point at a fresh temp dir and ``XDG_DATA_HOME``/
+    ``LOCALAPPDATA`` are cleared, so even an explicit env mapping without
+    ``PRAGMATIC_ARCH_HOME`` resolves inside it; ``PRAGMATIC_ARCH_HOME`` is set to that same
+    directory. ``CLAUDE_PLUGIN_DATA`` (ignored by the code) is set to it too for legacy
+    tests. Policy/clock/debug overrides are cleared; tests opt back in with ``monkeypatch``.
     """
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path_factory.mktemp("plugin-data")))
-    for name in ("PRAGMATIC_ARCH_POLICY", "PRAGMATIC_ARCH_NOW", "PRAGMATIC_ARCH_DEBUG"):
+    home = tmp_path_factory.mktemp("home")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    for name in (
+        "XDG_DATA_HOME",
+        "LOCALAPPDATA",
+        "PRAGMATIC_ARCH_POLICY",
+        "PRAGMATIC_ARCH_NOW",
+        "PRAGMATIC_ARCH_DEBUG",
+    ):
         monkeypatch.delenv(name, raising=False)
+    plugin_dir = plugin_home({"HOME": str(home), "USERPROFILE": str(home)})
+    plugin_dir.mkdir(parents=True)
+    monkeypatch.setenv(HOME_ENV, str(plugin_dir))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(plugin_dir))
 
 
 @pytest.fixture
@@ -160,12 +180,15 @@ def _history_runner(
     tags: Sequence[Ref],
     branches: Sequence[Ref],
     remote_branches: Sequence[Ref],
+    *,
+    shallow: bool = False,
 ) -> Callable[[Sequence[str]], str]:
     def run(args: Sequence[str]) -> str:
         if not args:
             raise GitError("fake git: empty command")
         if args[0] == "rev-parse":
-            return "true\n"
+            answer = shallow if "--is-shallow-repository" in args else True
+            return "true\n" if answer else "false\n"
         if args[0] == "log":
             limit = int(_arg_value(args, "--max-count=") or len(commits))
             since = _since_epoch(_arg_value(args, "--since="))
@@ -188,8 +211,12 @@ def fake_git_history() -> Callable[..., Callable[[Sequence[str]], str]]:
         tags: Iterable[Ref] = (),
         branches: Iterable[Ref] = (),
         remote_branches: Iterable[Ref] = (),
+        *,
+        shallow: bool = False,
     ) -> Callable[[Sequence[str]], str]:
-        return _history_runner(tuple(commits), tuple(tags), tuple(branches), tuple(remote_branches))
+        return _history_runner(
+            tuple(commits), tuple(tags), tuple(branches), tuple(remote_branches), shallow=shallow
+        )
 
     return _make
 

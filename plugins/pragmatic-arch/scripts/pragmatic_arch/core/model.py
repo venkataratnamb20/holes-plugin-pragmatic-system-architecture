@@ -63,6 +63,8 @@ Confidence = Literal["high", "medium", "low"]
 
 CATEGORIES: frozenset[str] = frozenset(
     {
+        # domain discovery (Step 2): Event Storming board and domain story lint
+        "domain-discovery",
         # structure / deployment (Steps 2, 4, 7)
         "boundary-violation",
         "cyclic-dependency",

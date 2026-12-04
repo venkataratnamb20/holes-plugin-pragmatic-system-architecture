@@ -1,0 +1,48 @@
+{
+  "name": "pragmatic-arch",
+  "displayName": "Pragmatic Architecture",
+  "version": "0.1.0",
+  "description": "Pragmatic software architecture following the 8-step method of Master Software Architecture: A Pragmatic Guide by Maciej 'MJ' Jedrzejewski (content paraphrased, not reproduced). Skills, 16 commands, 7 read-only reviewers, stdlib-only analyzers and calculators, ADR tooling and quiet, fail-open guard hooks.",
+  "author": {
+    "name": "Venkataratnam B"
+  },
+  "license": "MIT",
+  "keywords": [
+    "architecture",
+    "software-architecture",
+    "adr",
+    "architecture-decision-records",
+    "architecture-review",
+    "modular-monolith",
+    "microservices",
+    "ddd",
+    "event-storming",
+    "release-strategy",
+    "testing-strategy",
+    "security",
+    "sla",
+    "capacity-planning"
+  ],
+  "network": {
+    "hosts": []
+  },
+  "userConfig": {
+    "hooks_enabled": {
+      "type": "boolean",
+      "title": "Enable pragmatic-arch hooks",
+      "description": "Run the plugin's hooks (secret and risky-command guards everywhere; architecture notes only in opted-in projects). Commands, skills and agents keep working when off.",
+      "default": true
+    },
+    "hook_profile": {
+      "type": "string",
+      "title": "Hook profile",
+      "description": "minimal: secret deny and bash guard only. standard: adds session facts, prompt nudges, post-write warnings and the ADR reminder. strict: adds lower-precision security, test pitfalls and blocking module boundaries.",
+      "options": [
+        "minimal",
+        "standard",
+        "strict"
+      ],
+      "default": "standard"
+    }
+  }
+}
