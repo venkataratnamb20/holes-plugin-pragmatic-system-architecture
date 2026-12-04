@@ -72,8 +72,11 @@ sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan tests_shape --format json
   `hourglass` (plugin addition), `insufficient-data` (fewer than 10 tests). "Comparable"
   means a ratio between 0.67 and 1.5 — a plugin default; the book gives only relative order.
 - Findings:
-  - `TST-NONE` (missing-tests): no tests at all.
-  - `TST-INVERTED`: E2E largest outside legacy (info when legacy).
+  - `TST-NONE` (missing-tests): no tests at all. With fewer than 10 tests and no unit or
+    integration tests it is an INFO "too few tests to judge the test shape" instead.
+  - `TST-INVERTED`: E2E largest outside legacy (info when legacy). Below 10 test cases the
+    shape is `insufficient-data`: treat any shape finding there as info, never as an
+    inverted pyramid. In-process test clients count as integration, not E2E.
   - `TST-SHAPE-MISMATCH`: shape vs recommendation (CRUD module as diamond is fine; complex
     module integration-only is flagged; E2E-first greenfield is flagged).
   - `TST-FAKE-INFRA`: integration tests on SQLite `:memory:`, H2, EF `UseInMemoryDatabase`,

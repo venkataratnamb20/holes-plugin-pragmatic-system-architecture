@@ -17,9 +17,15 @@ is unavailable or the soft budget is used up:
 
 Noise budget (SPEC v1.1 C.4): HIGH/MEDIUM only, ≤ 3 items and ≤ 600 characters per
 edit, a fingerprint is never repeated within a session, and after 8 injections one
-"N more suppressed" line is emitted, then silence. ``boundary=block`` turns a new
-boundary violation into ``decision: block`` (blocks bypass the cap). Architecture-relevant
-changes and ADR writes are recorded for the Stop reminder. Opted-in projects only.
+"N more suppressed" line is emitted, then silence. Repository-controlled names (the
+file path, module names, infrastructure components) are quoted as data and workshop lint
+messages, which quote board text, are left out; files over 200 KiB are not scanned.
+``boundary=block`` turns a new boundary violation into ``decision: block`` (blocks bypass
+the cap). Architecture-relevant changes and ADR writes are recorded for the Stop
+reminder. Opted-in projects only.
+
+Files under ``ignore_paths`` are skipped, except that rules locked by an organisation
+policy are still checked there (nothing in the repository can suppress a locked rule).
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ from dataclasses import dataclass
 from pragmatic_arch.core.facts import ModuleMap
 from pragmatic_arch.core.fs import DiskSource, rel_posix
 from pragmatic_arch.core.model import Finding, Severity
-from pragmatic_arch.core.textutil import sanitize_line
+from pragmatic_arch.core.textutil import quote_name, sanitize_line
 from pragmatic_arch.hooks import findings as fx
 from pragmatic_arch.hooks import state
 from pragmatic_arch.hooks.io import (
@@ -64,12 +70,16 @@ class Analysis:
         boundary: Fingerprints of the boundary findings among them.
         components: Infrastructure components the edit added.
         changes: Architecture-relevant changes for the Stop reminder.
+        opaque: Fingerprints of findings whose message quotes file text (shown without it).
+        names: Configured module names, quoted wherever they appear.
     """
 
     findings: tuple[Finding, ...]
     boundary: frozenset[str]
     components: tuple[str, ...]
     changes: tuple[str, ...]
+    opaque: frozenset[str] = frozenset()
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -222,7 +232,7 @@ def analyse(env: HookEnv, project: Project, rel: str, content: str, old: str) ->
     workshop = () if env.expired() else _workshop(env, rel, content)
     added = (
         ()
-        if env.expired()
+        if env.expired() or fx.ignored_path(rel, cfg)
         else components(fx.invoke(env, fx.DEPLOYMENT, "infra_additions", rel, old, content))
     )
     checked = (*boundary, *security, *migration, *pitfalls, *workshop)
@@ -235,7 +245,9 @@ def analyse(env: HookEnv, project: Project, rel: str, content: str, old: str) ->
         changes.append(f"boundary:{rel}")
     if any(f.fingerprint() in migration_fps for f in kept):
         changes.append(f"migration:{rel}")
-    return Analysis(shown, boundary_fps, added, tuple(changes))
+    opaque = frozenset(f.fingerprint() for f in workshop)
+    names = tuple(m.name for m in cfg.modules)
+    return Analysis(shown, boundary_fps, added, tuple(changes), opaque, names)
 
 
 def _items(analysis: Analysis, block: bool) -> list[Item]:
@@ -254,11 +266,17 @@ def _items(analysis: Analysis, block: bool) -> list[Item]:
         blocking = block and fingerprint in analysis.boundary
         high = finding.severity == Severity.HIGH
         rank = _RANK_BLOCKING if blocking else _RANK_HIGH if high else _RANK_MEDIUM
-        line = fx.describe(finding, max_len=MAX_CHARS)
+        line = fx.describe(
+            finding,
+            max_len=MAX_CHARS,
+            names=analysis.names,
+            with_message=fingerprint not in analysis.opaque,
+        )
         items.append(Item(fingerprint, state.FINDING, rank, line, blocking))
     for component in analysis.components:
         line = (
-            f"INFO infra addition: {component}. The pragmatic method adds infrastructure only "
+            f"INFO infra addition: {quote_name(component)}. The pragmatic method adds "
+            "infrastructure only "
             "for a named driver after simpler options fall short; /pragmatic-arch:adr records "
             "the decision."
         )
@@ -306,7 +324,7 @@ def _output(
         return AdditionalContext(EVENT, line), [(state.OVERFLOW, "")]
     chosen = sorted(fresh, key=lambda i: i.rank)[:MAX_ITEMS]
     events = [(i.kind, i.key) for i in chosen] + [(state.INJECT, "")]
-    safe = sanitize_line(rel, max_len=120)
+    safe = quote_name(rel, keep_end=True)
     if blocking:
         header = (
             f"pragmatic-arch blocked: module boundary violation in {safe} (hooks.boundary=block)."
@@ -332,14 +350,15 @@ def handle(inp: HookInput, env: HookEnv) -> HookOutput | None:
     if project is None:
         return None
     rel = rel_posix(project.root, file_path)
-    if rel is None or fx.ignored_path(rel, project.config):
+    cfg = project.config
+    if rel is None or (fx.ignored_path(rel, cfg) and not cfg.locked_rules):
         return None
     events: list[tuple[str, str]] = []
     if is_adr_path(project.root, project.config, rel):
         events.append((state.ADR, rel))
     content = DiskSource(project.root).read(rel)
     output: HookOutput | None = None
-    if content:
+    if content and len(content) <= fx.MAX_SCAN_CHARS:
         session = state.load(env.environ, inp.session_id)
         analysis = analyse(env, project, rel, content, original_text(inp, content))
         events += [(state.CHANGE, c) for c in analysis.changes if c not in session.changes]

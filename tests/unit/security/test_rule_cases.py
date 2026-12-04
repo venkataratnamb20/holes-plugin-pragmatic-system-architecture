@@ -513,6 +513,23 @@ CONTENT_CASES: dict[str, tuple[list[Case], list[Case]]] = {
         [("client.py", "requests.get(url, verify=False)\n")],
         [("client.py", "requests.get(url, verify=True)\n")],
     ),
+    "SEC-INFRA-018": (
+        [
+            ("mail.py", "import smtplib\nserver = smtplib.SMTP(host, 587)\nserver.starttls()\n"),
+            (
+                "notify.py",
+                "import smtplib\nwith smtplib.SMTP(h) as s:\n    s.starttls(keyfile=k)\n",
+            ),
+        ],
+        [
+            (
+                "mail.py",
+                "import smtplib, ssl\nserver = smtplib.SMTP(host, 587)\n"
+                "server.starttls(context=ssl.create_default_context())\n",
+            ),
+            ("tls.py", "conn.starttls()\n"),
+        ],
+    ),
     "SEC-INFRA-014": (
         [
             (

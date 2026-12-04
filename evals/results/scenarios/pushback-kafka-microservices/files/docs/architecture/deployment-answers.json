@@ -1,0 +1,37 @@
+{
+  "notes": "Toolshed, Step 4 re-check requested 2026-12-04: proposal to add Kafka and split catalog, loans, billing and notifications into four services. Numbers from the user (team of 4, ~300 members); ADR-0001 (2026-03-02) said 3 volunteers and ~600 members. Load is an over-generous assumption: every member active daily, 20 requests each.",
+  "factors": {
+    "MS1": {"score": 0, "evidence": "~300 members (user); pa capacity rps --users 300 --requests-per-user 20 --per day --active-hours 12 --peak-share 0.5 --peak-hours 2 -> 0.14 avg / 0.42 peak req/s"},
+    "MS2": {"score": 0, "evidence": "one process on one small VM (ADR-0001:11); no scaling cost trend reported"},
+    "MS3": {"score": 0, "evidence": "no git history in the workspace; ADR-0001:12-13 notes different change reasons, not different change rates"},
+    "MS4": {"score": 0, "evidence": "no traffic data; at 0.42 req/s peak no module is a hotspot that matters"},
+    "MS5": {"score": 0, "evidence": "billing stores amounts only (toolshed/billing/domain/model.py:54-61), no card data; all modules share one data tier"},
+    "MS6": {"score": 0, "evidence": "one team of four (user)"}
+  },
+  "counter_forces": {
+    "MM1": {"score": 0, "evidence": "running system with stable rules and three accepted ADRs"},
+    "MM2": {"score": 2, "evidence": "~300 members; computed peak 0.42 req/s, 3x check 1.25 req/s"},
+    "MM3": {"score": 2, "evidence": "a single team of four (user)"},
+    "MM4": {"score": 1, "evidence": "assumption: no broker or service anywhere in the repo; team experience not stated"},
+    "MM5": {"score": 2, "evidence": "the team runs its own small VM, no platform team (ADR-0001:11)"},
+    "MM6": {"score": 0, "evidence": "no deadline stated"},
+    "MM7": {"score": 1, "evidence": "'cheap to host (one small VM)' (ADR-0001:11); no figure given"}
+  },
+  "heavy_operations": false,
+  "readiness": {
+    "RG1": {"pass": false, "evidence": "no monitoring, tracing or central logging config in the repo"},
+    "RG2": {"pass": false, "evidence": "all calls are in-process (toolshed/loans/api.py:68,73); no timeout/retry plan exists"},
+    "RG3": {"pass": false, "evidence": "scan messaging: brokers []"},
+    "RG4": {"pass": false, "evidence": "scan messaging: inbox_present false; the only outbox is the e-mail queue"},
+    "RG5": {"pass": false, "evidence": "no gateway; no HTTP layer at all"},
+    "RG6": {"pass": false, "evidence": "SQLite files on one VM (toolshed/shared/db.py:22-26)"},
+    "RG7": {"pass": false, "evidence": "assumption: Kafka/microservices experience not stated"},
+    "RG8": {"pass": false, "evidence": "nobody owns brokers, gateways or orchestration"}
+  },
+  "modules": [
+    {"name": "catalog", "factors": {}, "chatty_with": ["loans"]},
+    {"name": "loans", "factors": {}, "chatty_with": ["catalog", "billing"]},
+    {"name": "billing", "factors": {}, "chatty_with": ["loans"]},
+    {"name": "notifications", "factors": {}, "chatty_with": []}
+  ]
+}

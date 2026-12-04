@@ -2,7 +2,7 @@
 description: "Measure your test shape, then agree the target shape, critical processes and load/pentest plans in testing.md."
 argument-hint: "[optional context]"
 disable-model-invocation: true
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Agent, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
 ---
 
 # /pragmatic-arch:testing — Step 6
@@ -12,7 +12,7 @@ Extra context from the user: $ARGUMENTS
 Load skill `pragmatic-arch:testing-strategy` (shape per architecture, E2E as a smoke test of
 critical processes only, real infrastructure over fakes, load/stress and pentest planning).
 
-## Inputs (§D blocks under `docs/architecture/`)
+## Inputs (the `pragmatic-arch` blocks under `docs/architecture/`)
 - `domain/context-map.json`: processes marked `critical` → draft critical-process register;
   context complexity → shape per module.
 - `deployment`: communication edges → integration or contract tests at each edge.

@@ -133,3 +133,82 @@ def test_atomic_write_text_cleans_up_on_failure(
     with pytest.raises(OSError, match="disk full"):
         atomic_write_text(tmp_path / "x.txt", "data")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_atomic_write_text_modes_follow_umask_or_stay_private(tmp_path: Path) -> None:
+    old = os.umask(0o022)
+    try:
+        shared = atomic_write_text(tmp_path / "shared.md", "x")
+        private = atomic_write_text(tmp_path / "private.json", "x", private=True)
+        os.umask(0o077)
+        strict = atomic_write_text(tmp_path / "strict.md", "x")
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(shared.stat().st_mode) == 0o644
+    assert stat.S_IMODE(private.stat().st_mode) == 0o600
+    assert stat.S_IMODE(strict.stat().st_mode) == 0o600
+
+
+def test_atomic_write_text_refuses_symlinked_targets(tmp_path: Path) -> None:
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep", encoding="utf-8")
+    link = tmp_path / "link.txt"
+    link.symlink_to(victim)
+    with pytest.raises(OSError, match="symlink"):
+        atomic_write_text(link, "evil", refuse_symlink=True)
+    assert victim.read_text(encoding="utf-8") == "keep"
+    assert link.is_symlink()
+
+
+def test_create_new_text_never_replaces_and_leaves_no_temp_files(tmp_path: Path) -> None:
+    from pragmatic_arch.core.paths import create_new_text
+
+    target = create_new_text(tmp_path / "d" / "0001-a.md", "a\n")
+    assert target.read_bytes() == b"a\n"
+    with pytest.raises(FileExistsError):
+        create_new_text(target, "b\n")
+    link = tmp_path / "d" / "0002-b.md"
+    link.symlink_to(tmp_path / "elsewhere.md")
+    with pytest.raises(FileExistsError):
+        create_new_text(link, "c\n")
+    assert not (tmp_path / "elsewhere.md").exists()
+    assert sorted(p.name for p in target.parent.iterdir()) == ["0001-a.md", "0002-b.md"]
+    assert target.read_text(encoding="utf-8") == "a\n"
+
+
+def test_create_new_text_falls_back_to_exclusive_create_without_hard_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pragmatic_arch.core.paths import create_new_text
+
+    def no_links(src: object, dst: object) -> None:
+        raise PermissionError("hard links unsupported")
+
+    monkeypatch.setattr(paths.os, "link", no_links)
+    target = create_new_text(tmp_path / "x.md", "a\n")
+    assert target.read_bytes() == b"a\n"
+    with pytest.raises(FileExistsError):
+        create_new_text(target, "b\n")
+    (tmp_path / "planted.md").symlink_to(tmp_path / "victim.md")
+    with pytest.raises(FileExistsError):
+        create_new_text(tmp_path / "planted.md", "c\n")
+    assert not (tmp_path / "victim.md").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["planted.md", "x.md"]
+
+
+def test_relative_plugin_home_is_ignored(tmp_path: Path) -> None:
+    env = {"PRAGMATIC_ARCH_HOME": "relative/home", "HOME": str(tmp_path)}
+    assert plugin_home(env, platform="linux") == tmp_path / ".local/share/pragmatic-arch"
+
+
+def test_atomic_write_text_cleans_up_when_permissions_cannot_be_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse() -> int:
+        raise OSError("no umask")
+
+    monkeypatch.setattr(paths, "shared_file_mode", refuse)
+    with pytest.raises(OSError, match="no umask"):
+        atomic_write_text(tmp_path / "x.md", "data")
+    assert list(tmp_path.iterdir()) == []

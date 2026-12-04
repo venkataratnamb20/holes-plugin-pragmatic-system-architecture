@@ -105,3 +105,63 @@ def test_load_config_applies_policy_even_without_project_file(
     empty = tmp_path / "empty"
     empty.mkdir()
     assert load_config(empty, env).hooks.security_block == "high"
+
+
+@pytest.mark.parametrize("kind", ["fifo", "huge", "deep"])
+def test_load_policy_rejects_hostile_files_quickly(tmp_path: Path, kind: str) -> None:
+    import os
+    import time
+
+    from pragmatic_arch.core.fs import MAX_CONFIG_BYTES
+
+    path = tmp_path / "policy.json"
+    if kind == "fifo":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("needs FIFOs")
+        os.mkfifo(path)
+    elif kind == "huge":
+        path.write_text("{}" + " " * MAX_CONFIG_BYTES, encoding="utf-8")
+    else:
+        path.write_bytes(b"[" * 100_000)
+    started = time.monotonic()
+    with pytest.raises(ConfigError, match="policy: cannot load"):
+        load_policy({"PRAGMATIC_ARCH_POLICY": str(path)})
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize(
+    ("glob", "expected"),
+    [
+        ("**", True),
+        ("*", True),
+        ("**/*", True),
+        ("*/**", True),
+        ("/**", True),
+        ("[!.]*", True),
+        ("?*", True),
+        ("src/**", False),
+        ("*.min.js", False),
+        (".*", False),
+        ("vendor/", False),
+    ],
+)
+def test_is_catch_all(glob: str, expected: bool) -> None:
+    from pragmatic_arch.core.policy import is_catch_all
+
+    assert is_catch_all(glob) is expected
+
+
+def test_apply_policy_drops_catch_all_ignore_globs_with_a_warning() -> None:
+    cfg = Config(ignore_paths=("vendor/**", "**", "[!.]*"))
+    out = apply_policy(cfg, Policy(source="/org/policy.json"))
+    assert out.ignore_paths == ("vendor/**",)
+    assert any("catch-all" in w and "'**'" in w for w in out.warnings)
+    assert out.governed
+    assert apply_policy(cfg, Policy()).ignore_paths == cfg.ignore_paths
+    assert not cfg.governed
+
+
+def test_in_memory_policies_still_mark_the_config_as_governed() -> None:
+    out = apply_policy(Config(), Policy(min_security_block="secrets"))
+    assert out.governed
+    assert out.policy_source == "(in-memory policy)"

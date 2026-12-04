@@ -75,7 +75,7 @@ decision. The blocks that inform each item, whether filled automatically or by y
 | Block key | Informs |
 |---|---|
 | `environment.team_size` | MS6 (several teams?), MM3 (single team of about 5) |
-| `environment.competency` (microservices, brokers) | MM4 and RG7 (majority rule from Step 3) |
+| `environment.competency` (rows whose name contains microservice, broker, kafka, rabbit, messag, event or distributed) | MM4 and RG7 (majority rule from Step 3) |
 | `environment.infra_team` (`none` / `limited` / `deep`) | MM5 and RG8 |
 | `environment.rps_avg`, `rps_peak` | MM2 (average numbers), MS1 when measured |
 | `environment.deadline_weeks` | MM6 |

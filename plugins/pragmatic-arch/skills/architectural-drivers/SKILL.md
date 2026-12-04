@@ -1,6 +1,6 @@
 ---
 name: architectural-drivers
-description: "Use when gathering or classifying requirements, NFRs, quality attributes or constraints, when a goal is vague ('fast', 'scalable', 'highly available'), or when trading deadline, budget and quality against each other. Writes and lints docs/architecture/drivers.md."
+description: "Use when gathering or classifying requirements, NFRs, quality attributes or constraints (what the system must do and how well), when a goal is vague ('fast', 'scalable', 'highly available'), or when a changed driver must be absorbed by scope, date, infrastructure or quality."
 user-invocable: false
 ---
 
@@ -48,8 +48,8 @@ another driver.
 5. **Annotate**: source, priority, `couples_with` (drivers that move together), status.
 6. **Choose key drivers** and write one justification line each, citing the facts.
 7. **Run the pragmatism and holism checks**; record gaps as open questions with an owner.
-8. **Write** `docs/architecture/drivers.md` with its `drivers` block, then run
-   `pa drivers lint`. Fix errors; keep a warning only with a written reason.
+8. **Write**, once the user agrees, `docs/architecture/drivers.md` with its `drivers` block,
+   then run `pa drivers lint`. Fix errors; keep a warning only with a written reason.
 9. **When a driver moves later** (earlier date, more nines, extra feature), run the four-bar
    analysis and append a record to `docs/architecture/tradeoffs.md`.
 10. **Hand off**: ADRs cite driver ids; Step 3 adds numbers; Steps 4-5 re-classify the facts

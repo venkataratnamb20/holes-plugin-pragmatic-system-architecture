@@ -1,6 +1,6 @@
 ---
 name: release-strategy
-description: "Use when choosing how to ship: basic, blue-green, canary or rolling; continuous delivery vs deployment; backward-compatible schema changes (expand/contract); feature flags; branch lifetime; or a post-mortem. `pa decide release`; drafts the ADR."
+description: "Use when choosing how to ship: basic, blue-green, canary or rolling; zero-downtime releases and rollback; migrations that rename or drop columns (expand/contract); continuous delivery vs deployment; feature flags; branch lifetime; or a post-mortem."
 user-invocable: false
 ---
 
@@ -48,8 +48,9 @@ against this project's drivers and recorded with an evolution path.
 
 1. **Load inputs** from the blocks: `environment` (sla, time_zones, team_size, competency,
    infra_team, regulation, rps), `deployment` (`instances`), `drivers`. Ask only for gaps:
-   users and their time zones, a real off-hours window, compliance, PaaS slot support, traffic
-   routing and per-version observability.
+   users and their time zones, a real off-hours window, whether the SLA covers only business
+   hours (the answers' `operating_window`), the platform (Kubernetes, ECS and App Service roll
+   natively), compliance, traffic routing and per-version observability.
 2. **Team skill matrix**: people × {basic, blue-green, canary, continuous delivery,
    continuous deployment}, Expert / OK / No idea, total = OK or better.
 3. **Classify facts as drivers** (QA, BC, TC) and pick the key ones (often availability,
@@ -59,12 +60,17 @@ against this project's drivers and recorded with an evolution path.
    `deploy_strategy`, `automation`, `releases_per_month`, `branch_lifetimes`, `dora`;
    findings `REL-NO-CI`, `REL-BREAKING-MIGRATION`, `REL-STALE-FLAG`,
    `REL-RED-BUILD-ALLOWED`, `HIS-LONG-BRANCH`, `HIS-CADENCE` (info: tags are not deploys).
-5. **Eliminate and rank**: write `docs/architecture/release-answers.json`
-   ([references/answers-schema.md](references/answers-schema.md)) and run
+5. **Eliminate and rank**: write the answers file
+   ([references/answers-schema.md](references/answers-schema.md); keep it at
+   `docs/architecture/release-answers.json` only when the project is opted in and the user
+   wants the evidence kept, otherwise use a temporary file) and run
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide release --answers docs/architecture/release-answers.json`.
 6. **Downtime budget**: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" sla downtime --availability 99.5`
    and `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" sla budget --availability 99.5 --deploys-per-month 20 --downtime-per-deploy-min 5`
-   (replace with the project's numbers).
+   (replace with the project's numbers). For an SLA scoped to business hours add
+   `--hours-per-day H --days-per-week D`, and `--deploys-outside-window` when deploys run in
+   the off-hours gap:
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" sla budget --availability 99.9 --deploys-per-month 20 --downtime-per-deploy-min 5 --hours-per-day 14 --days-per-week 6 --deploys-outside-window`.
 7. **Choose with the business**: the simplest remaining strategy, the cadence and default
    deploy slot, the always-deployable posture, the evolution path (e.g. basic now →
    blue-green after the MVP) and the trigger for the next step.
@@ -74,9 +80,11 @@ against this project's drivers and recorded with an evolution path.
    0% traffic, acceptance/smoke on critical processes, security scanning in CI.
 10. **Branching, review and incidents**: maximum branch lifetime, pairing or PRs, the
     post-mortem template.
-11. **Record**: ADR via `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Release with basic deployment, blue-green after MVP"`
-    from [references/adr-template.md](references/adr-template.md), and
-    `docs/architecture/release.md` with the block below.
+11. **Record, once the user agrees**: hand the ADR to the `architecture-decision-log` skill
+    (`sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Release with basic deployment, blue-green after MVP"`,
+    filled from [references/adr-template.md](references/adr-template.md); supersede an
+    existing release ADR instead of duplicating it), and write `docs/architecture/release.md`
+    with the block below.
 
 Sub-tasks: **parallel-change plan** for a named change →
 [references/parallel-change.md](references/parallel-change.md); **post-mortem** →

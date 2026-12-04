@@ -37,8 +37,14 @@ def test_given_empty_report_when_assessed_then_stage1_low_confidence(
     assert result.per_module == {}
     assert not result.answers_used
     assert result.next_actions[-1].startswith("Repository metrics are only proxies")
-    assert result.pressure == {"maintainability": 0, "performance": 0, "complexity": 0}
+    assert result.pressure == {
+        "maintainability": 0,
+        "performance": 0,
+        "complexity": 0,
+        "coupling": 0,
+    }
     assert "(plugin default)" in result.tie_break
+    assert "coupling" in result.tie_break
 
 
 def test_given_core_metrics_without_answers_when_assessed_then_capped_medium(
@@ -175,11 +181,37 @@ def test_given_split_services_when_assessed_then_stage3_with_decoupling_action(
         "messaging": {"transport": "external", "brokers": ["rabbitmq"]},
     }
     result = assess(make_report(metrics, findings), Config(), blocks={})
-    assert (result.stage, result.focus_driver) == (3, "performance")
+    # A deployment-shape position marker is coupling pressure, not a performance problem.
+    assert (result.stage, result.focus_driver) == (3, "coupling")
+    assert result.record.focus_driver == "coupling"
+    assert (result.pressure["performance"], result.pressure["coupling"]) == (0, 1.0)
+    assert result.record.drivers["performance"].level == "high"
     assert result.over_engineering.level == "low"
-    assert result.next_actions[3].startswith("The units already run apart: make each one")
-    assert result.record.decisions[1].decision.startswith("Decouple the deployed units")
+    assert result.next_actions[0].startswith("Measure before deciding")
+    assert any(
+        a.startswith("The units already run apart: make each one") for a in result.next_actions
+    )
+    assert any("`pa decide deployment`" in a for a in result.next_actions)
+    assert not any("database ladder" in a for a in result.next_actions)
+    assert not any("latency percentiles per component" in a for a in result.next_actions)
+    assert [d.area for d in result.record.decisions] == ["Deployment strategy"]
+    assert result.record.decisions[0].decision.startswith("Measure first, then decouple")
     assert not any("before extracting" in a for a in result.next_actions)
+
+
+def test_given_split_services_and_performance_evidence_when_assessed_then_performance_focus(
+    make_report: MakeReport, make_finding: Finder
+) -> None:
+    findings = (make_finding("DEP-DISTRIBUTED-MONOLITH"), make_finding("DEP-SYNC-CHAIN"))
+    metrics = {"deployment": {"deployable_count": 3}}
+    answers = {"infra_cost_pct_revenue": 18}
+    result = assess(make_report(metrics, findings), Config(), answers, blocks={})
+    assert (result.stage, result.focus_driver) == (3, "performance")
+    assert (result.pressure["performance"], result.pressure["coupling"]) == (2.0, 1.0)
+    assert result.next_actions[0].startswith("Measure latency percentiles per component")
+    assert any(a.startswith("The units already run apart") for a in result.next_actions)
+    assert [d.area for d in result.record.decisions] == ["Performance", "Deployment strategy"]
+    assert result.record.decisions[1].decision.startswith("Decouple the deployed units")
 
 
 def test_given_big_ball_of_mud_when_assessed_then_stage2_debt_first(
@@ -310,6 +342,17 @@ def test_given_unreadable_docs_when_assessed_then_blocks_ignored(
 
     monkeypatch.setattr(stage, "find_blocks", broken)
     assert assess(make_report(), Config()).stage == 1
+
+
+def test_given_own_stage1_record_when_journey_reads_it_then_no_loop(
+    make_report: MakeReport,
+) -> None:
+    result = assess(make_report(CORE), parse_config({}), blocks={})
+    plain = to_plain(result.record)
+    assert isinstance(plain, dict)
+    assert plain["decisions"][0]["area"] == "Deployment strategy"
+    assert plain["what_changed"][0].startswith("baseline:")
+    assert journey.loops_from_record(plain) == ()
 
 
 def test_given_record_when_plain_then_valid_stage_block(make_report: MakeReport) -> None:

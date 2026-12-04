@@ -1536,6 +1536,24 @@ _INFRA: tuple[SecurityRule, ...] = (
         added=True,
     ),
     _rule(
+        "SEC-INFRA-018",
+        "infra-misconfiguration",
+        "medium",
+        "M",
+        "SMTP STARTTLS without an SSL context does not verify the server certificate.",
+        kinds=("python",),
+        needles=("starttls",),
+        # smtplib falls back to an unverified context when none is passed, so the mail
+        # password travels over TLS that any man in the middle can terminate.
+        pattern=r"\.starttls\((?![^)\n]{0,200}\bcontext\b)[^)\n]{0,200}\)",
+        file_any=("smtplib",),
+        context_none=("test", "fixture"),
+        cwe="CWE-295",
+        remedy="Pass context=ssl.create_default_context() to starttls() (and to SMTP_SSL) "
+        "so the server certificate and host name are verified.",
+        added=True,
+    ),
+    _rule(
         "SEC-INFRA-014",
         "infra-misconfiguration",
         "medium",

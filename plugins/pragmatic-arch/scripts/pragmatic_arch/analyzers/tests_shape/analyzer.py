@@ -9,7 +9,9 @@ Book Step 6 (Focus on testing), as a Pipeline over one snapshot:
    module and look for HTTP API routes;
 3. judge: the app-level shape against the recommended one (API-centric → diamond;
    legacy → inverted acceptable; module complexity → per module), E2E scope against
-   the business-critical processes, untested modules.
+   the business-critical processes, untested modules. Below ``test_min_cases`` the shape
+   is ``insufficient-data`` and never judged (no ``TST-INVERTED``); a suite that small
+   with no unit or integration tests gets an INFO ``TST-NONE`` "too few tests" note.
 
 Thresholds are plugin defaults (``added``): the book gives orderings, not percentages.
 """
@@ -20,7 +22,7 @@ import posixpath
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from pragmatic_arch.core.config import Config
@@ -35,6 +37,7 @@ from .classify import NOT_TEST, Hints, Verdict, classify, family_of, is_candidat
 from .inputs import (
     DocInputs,
     RepoHints,
+    bulk_import_subject,
     collect_hints,
     deployable_units,
     doc_inputs,
@@ -146,12 +149,21 @@ class _Scan:
 
 @dataclass(frozen=True)
 class _Profile:
-    """Repository facts the recommendation depends on."""
+    """Repository facts the recommendation depends on.
+
+    Attributes:
+        legacy: Legacy code (declared, or old and nearly without unit tests).
+        greenfield: Young repository whose history does not start with imported code.
+        api_centric: HTTP API without a user interface.
+        distributed: Several deployable units.
+        imported: Subject of a root commit that imported existing code in bulk.
+    """
 
     legacy: bool
     greenfield: bool
     api_centric: bool
     distributed: bool
+    imported: str | None = None
 
 
 def _threshold(cfg: Config, key: str) -> float:
@@ -547,9 +559,12 @@ def _profile(
     old = age is not None and age >= th["test_legacy_age_years"]
     inferred = old and unit_share < th["test_legacy_unit_share"]
     legacy = docs.legacy if docs.legacy is not None else inferred
-    greenfield = age is not None and age < th["test_greenfield_age_years"]
+    young = age is not None and age < th["test_greenfield_age_years"]
+    # A young history that starts by importing existing code is not new code.
+    imported = bulk_import_subject(ctx.git) if young else None
     distributed = scan.deployables >= th["test_distributed_units"]
-    return _Profile(legacy, greenfield, scan.api and not scan.has_ui, distributed)
+    api = scan.api and not scan.has_ui
+    return _Profile(legacy, young and imported is None, api, distributed, imported)
 
 
 @dataclass(frozen=True)
@@ -667,10 +682,36 @@ def _untested_modules(j: _Judging) -> list[Finding]:
     ]
 
 
+def _too_few(j: _Judging) -> Finding | None:
+    """Note a suite below the minimum sample that has no unit or integration tests at all.
+
+    Below the sample the shape is ``insufficient-data`` and is never called inverted (the
+    test-reviewer agent's rule); only the missing lower layers are worth an INFO note.
+
+    Args:
+        j: Judging inputs.
+
+    Returns:
+        An INFO ``TST-NONE`` (missing-tests) finding, or ``None`` when unit or integration
+        tests exist.
+    """
+    u, i, e = j.mix
+    if u or i:
+        return None
+    cases = "case" if e == 1 else "cases"
+    return TST_NONE.at(
+        None,
+        key="too-few-to-judge",
+        message=f"Too few tests to judge the test shape: {e} E2E test {cases} and no unit or "
+        f"integration tests (a shape needs at least {int(j.th['test_min_cases'])} cases).",
+        severity=Severity.INFO,
+    )
+
+
 def _inverted(j: _Judging) -> Finding | None:
     """Report an inverted pyramid (book: legacy safety net, otherwise a smell).
 
-    Fires on a pure-E2E suite even below the minimum sample (with medium confidence).
+    Only judged at or above the minimum sample (see :func:`_too_few`).
 
     Args:
         j: Judging inputs.
@@ -679,23 +720,27 @@ def _inverted(j: _Judging) -> Finding | None:
         The finding, or ``None``.
     """
     u, i, e = j.mix
-    small = u + i + e < j.th["test_min_cases"]
-    if composition(u, i, e) != "inverted" or (small and (u or i)):
+    if composition(u, i, e) != "inverted":
         return None
     note, severity = "", Severity.MEDIUM
     if j.profile.legacy:
         note, severity = " Acceptable as a temporary safety net in legacy code.", Severity.INFO
+    elif j.profile.imported:
+        note = (
+            f" History starts with a bulk import of existing code ({j.profile.imported!r}), "
+            "so this is not new code: as in legacy code, an E2E safety net is acceptable "
+            "while refactoring, but plan the move toward a pyramid or diamond."
+        )
     elif j.profile.greenfield:
         note = (
             " The repository is under a year old: if this is new code, E2E-first rarely "
             "gets the lower layers later."
         )
-    finding = TST_INVERTED.at(
+    return TST_INVERTED.at(
         _anchor(j.paths(E2E)),
         message=f"{e} E2E vs {i} integration vs {u} unit test cases: inverted pyramid.{note}",
         severity=severity,
     )
-    return replace(finding, confidence="medium") if small else finding
 
 
 def _mismatch(key: str, problem: str, severity: Severity, path: str | None = None) -> Finding:
@@ -725,7 +770,7 @@ def _mix_mismatches(j: _Judging) -> list[Finding]:
         At most one finding.
     """
     u, i, e = j.mix
-    if u + i + e < j.th["test_min_cases"] or j.profile.legacy:
+    if j.profile.legacy:
         return []
     table = (
         (j.shape == "hourglass", "hourglass", Severity.LOW,
@@ -756,6 +801,9 @@ def _app_findings(j: _Judging) -> list[Finding]:
         return [
             TST_NONE.at(None, message=f"No automated tests were found for {files} source files.")
         ]
+    if sum(j.mix) < j.th["test_min_cases"]:
+        few = _too_few(j)
+        return [few] if few else []
     inverted = _inverted(j)
     return [inverted] if inverted else _mix_mismatches(j)
 

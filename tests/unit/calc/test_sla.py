@@ -10,12 +10,14 @@ from pragmatic_arch.calc.sla import (
     CONVENTIONS,
     DEFAULT_CONVENTION,
     TIGHT_SHARE_PCT,
+    OperatingWindow,
     allowed_downtime,
     composite,
     downtime_budget,
     downtime_cost,
     downtime_loss,
     downtime_table,
+    operating_window,
     periods,
 )
 
@@ -183,6 +185,72 @@ def test_downtime_budget_edge_cases() -> None:
         downtime_budget(99.9, 1, -5)
     with pytest.raises(CalcInputError, match="offline-migrations-per-year"):
         downtime_budget(99.9, 1, 1, offline_migrations_per_year=-1)
+
+
+# Business-hours SLA: Monday-Saturday 06:00-20:00 = 14 h x 6 days = half the calendar.
+SHOP = OperatingWindow(14, 6)
+
+
+def test_operating_window_shape_and_validation() -> None:
+    assert SHOP.share == 0.5
+    assert SHOP.gap_minutes == 600  # the nightly gap between two operating days
+    assert SHOP.describe() == "14 h a day, 6 days a week (50% of the calendar)"
+    assert OperatingWindow(24, 5).gap_minutes == 2880  # weekends only
+    assert OperatingWindow(24, 7).gap_minutes == 0
+    assert OperatingWindow(8.5, 5).describe().startswith("8.5 h a day, 5 days a week")
+    assert operating_window(None, None) is None
+    assert operating_window(14, None) == OperatingWindow(14, 7)
+    assert operating_window(None, 5) == OperatingWindow(24, 5)
+    for hours, days, fragment in (
+        (0, 6, "hours-per-day"),
+        (25, 6, "hours-per-day must be between 0 and 24"),
+        (14, 0, "days-per-week"),
+        (14, 8, "days-per-week must be between 0 and 7"),
+    ):
+        with pytest.raises(CalcInputError, match=fragment):
+            operating_window(hours, days)
+
+
+def test_allowed_downtime_counts_only_the_operating_window() -> None:
+    down = allowed_downtime(99.9, window=SHOP)
+    assert down.window == SHOP
+    assert down.seconds("year") == pytest.approx(15_768)
+    assert down.seconds("month_avg") == pytest.approx(1_314)
+    assert down.seconds("month_30d") == pytest.approx(1_296)
+    assert down.seconds("week") == pytest.approx(302.4)
+    assert down.seconds("day") == pytest.approx(50.4)  # one operating day of 14 h
+    assert [p.label for p in periods(window=SHOP)][-1] == "Operating day"
+    assert allowed_downtime(99.9).window is None
+    table = downtime_table([99.9], window=SHOP)
+    assert table.window == SHOP
+    assert any("operating window" in n.text and n.source == PLUGIN for n in table.notes)
+    assert downtime_table([99.9]).window is None
+
+
+def test_downtime_budget_with_deploys_outside_the_operating_window() -> None:
+    inside = downtime_budget(99.9, 20, 5, window=SHOP)
+    assert inside.allowed_minutes == pytest.approx(21.9)
+    assert inside.deploy_minutes == 100
+    assert inside.verdict == "exceeds"
+    assert inside.counted_minutes_per_deploy == 5
+    outside = downtime_budget(99.9, 20, 5, window=SHOP, deploys_outside_window=True)
+    assert (outside.deploys_outside_window, outside.window) == (True, SHOP)
+    assert outside.counted_minutes_per_deploy == 0
+    assert outside.deploy_minutes == 0
+    assert outside.max_deploys_per_month is None
+    assert outside.verdict == "fits"
+    assert any("off-hours" in n.text and n.source == BOOK for n in outside.notes)
+    # A deploy longer than the nightly gap spills into the window: the overrun counts.
+    overrun = downtime_budget(99.9, 2, 660, window=SHOP, deploys_outside_window=True)
+    assert overrun.counted_minutes_per_deploy == 60
+    assert overrun.deploy_minutes == 120
+    assert overrun.max_deploys_per_month == 0
+    plain = downtime_budget(99.9, 2, 5)
+    assert (plain.window, plain.deploys_outside_window) == (None, False)
+    assert plain.counted_minutes_per_deploy == 5
+    for window in (None, OperatingWindow(24, 7)):
+        with pytest.raises(CalcInputError, match="outside the operating window"):
+            downtime_budget(99.9, 2, 5, window=window, deploys_outside_window=True)
 
 
 def test_downtime_loss_vector_16() -> None:

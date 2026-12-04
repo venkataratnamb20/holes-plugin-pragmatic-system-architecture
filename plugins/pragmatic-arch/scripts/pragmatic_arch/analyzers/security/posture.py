@@ -2,8 +2,9 @@ r"""Repository-level security posture checks (Book Step 8 D7, D10, D12; SPEC v1.
 
 These checks need the whole snapshot rather than one file:
 
-* ``SEC-SUPPLY-010`` no Dependabot/Renovate while dependency manifests exist (the book's
-  explicit supply-chain recommendation); ``SEC-SUPPLY-011`` ecosystems Dependabot misses;
+* ``SEC-SUPPLY-010`` no Dependabot/Renovate while dependency manifests or GitHub Actions
+  workflows exist (the book's explicit supply-chain recommendation; LOW when no manifest
+  declares a runtime dependency); ``SEC-SUPPLY-011`` ecosystems Dependabot misses;
 * ``SEC-SUPPLY-012`` a ``package.json`` with dependencies and no lockfile in its own or an
   ancestor directory (reported once, at the top-most such manifest);
 * ``SEC-SUPPLY-013`` unpinned Python requirements and no Python lockfile;
@@ -40,7 +41,7 @@ from pragmatic_arch.analyzers.security.secrets import looks_fake
 from pragmatic_arch.analyzers.security.source import file_kinds
 from pragmatic_arch.core.fs import RepoSnapshot
 from pragmatic_arch.core.gitio import GitError, GitRunner
-from pragmatic_arch.core.model import Finding
+from pragmatic_arch.core.model import Finding, Severity
 
 PostureCheck = Callable[[RepoSnapshot, "GitRunner | None"], Iterator[Finding]]
 
@@ -74,6 +75,13 @@ _UPDATE_CONFIGS = frozenset(
     }
 )
 _ECOSYSTEM = re.compile(r"package-ecosystem:\s*[\"']?([\w-]+)")
+_WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
+_RUNTIME_SECTIONS = ("dependencies", "optionalDependencies", "peerDependencies")
+_DEV_REQUIREMENTS = re.compile(r"dev|test|lint|doc|type|ci\b|build", re.IGNORECASE)
+_TOML_TABLE = re.compile(r"^[ \t]*\[([^\]\n]+)\][ \t]*(?:#.*)?$")
+_TOML_KEY = re.compile(r"^[ \t]*([A-Za-z0-9_.\"'-]+)[ \t]*=")
+_TOML_STRING = re.compile(r"[\"'][^\"'\n]+[\"']")
+_GO_REQUIRE = re.compile(r"^[ \t]*require\b", re.MULTILINE)
 _JS_LOCKS = frozenset(
     {
         "package-lock.json",
@@ -152,10 +160,15 @@ _CFN = re.compile(r"AWSTemplateFormatVersion")
 _IAC_FILES = frozenset({"chart.yaml", "cdk.json", "pulumi.yaml", "azuredeploy.json"})
 _ENV_NAME = re.compile(r"^\.env(?:\.[\w.-]+)?$")
 _SAFE_ENV = (".example", ".sample", ".template", ".dist", ".defaults")
+# ``[ \t]*`` rather than ``\s*`` next to ``^``/``$``: ``\s`` also matches newlines, so on a
+# file of blank lines every line start would rescan the whole blank run (quadratic).
 _ENV_VALUE = re.compile(
-    r"^\s*(?:export\s+)?[A-Za-z_]\w*\s*=\s*[\"']?([^\"'#\s][^\"'#\n]*)", re.MULTILINE
+    r"^[ \t]*(?:export[ \t]+)?[A-Za-z_]\w*[ \t]*=[ \t]*[\"']?([^\"'#\s][^\"'#\n]*)",
+    re.MULTILINE,
 )
-_GITIGNORE_ENV = re.compile(r"^\s*/?(?:\*\*/)?\.env(?:\*|\.\*)?\s*$|^\s*\*\.env\s*$", re.MULTILINE)
+_GITIGNORE_ENV = re.compile(
+    r"^[ \t]*/?(?:\*\*/)?\.env(?:\*|\.\*)?[ \t]*$|^[ \t]*\*\.env[ \t]*$", re.MULTILINE
+)
 _USER = re.compile(r"^\s*USER\s+(\S+)", re.IGNORECASE)
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", re.IGNORECASE)
 _RUN_LINE = re.compile(r"^\s*(?:CMD|ENTRYPOINT)\b", re.IGNORECASE)
@@ -237,8 +250,30 @@ def _finding(  # noqa: PLR0913 - mirrors Rule.at plus a precision override
     return found
 
 
+def _ecosystem_of(path: str) -> str | None:
+    """Name the dependency ecosystem a file declares (Dependabot's spelling).
+
+    Args:
+        path: Repository-relative path.
+
+    Returns:
+        ``npm``, ``pip``, ``github-actions`` ... or ``None``.
+    """
+    name = _base(path)
+    if _REQUIREMENTS.match(name):
+        return "pip"
+    if name.endswith(".csproj"):
+        return "nuget"
+    if _WORKFLOW.match(path.lower()):
+        return "github-actions"
+    return _MANIFESTS.get(name)
+
+
 def _ecosystems(snap: RepoSnapshot) -> dict[str, str]:
     """Map each dependency ecosystem in the repository to its first manifest.
+
+    GitHub Actions workflows count: their ``uses:`` pins are dependencies too, and
+    Dependabot updates them through the ``github-actions`` ecosystem.
 
     Args:
         snap: Snapshot.
@@ -248,15 +283,105 @@ def _ecosystems(snap: RepoSnapshot) -> dict[str, str]:
     """
     found: dict[str, str] = {}
     for f in snap.files:
-        name = _base(f.path)
-        ecosystem = _MANIFESTS.get(name)
-        if _REQUIREMENTS.match(name):
-            ecosystem = "pip"
-        elif name.endswith(".csproj"):
-            ecosystem = "nuget"
+        ecosystem = _ecosystem_of(f.path)
         if ecosystem is not None:
             found.setdefault(ecosystem, f.path)
     return found
+
+
+def _toml_runtime_dependencies(text: str) -> bool:
+    """Tell whether a ``pyproject.toml`` declares runtime dependencies (no TOML parser).
+
+    ``[project] dependencies = [...]`` entries and ``[tool.poetry.dependencies]`` keys
+    other than ``python`` count; tool-only files declare none.
+
+    Args:
+        text: File content.
+
+    Returns:
+        ``True`` when at least one runtime dependency is declared.
+    """
+    table, in_list = "", False
+    for line in text.splitlines():
+        heading = _TOML_TABLE.match(line)
+        if heading and not in_list:
+            table = heading.group(1).strip()
+            continue
+        if in_list:
+            if _TOML_STRING.search(line.split("#", 1)[0]):
+                return True
+            in_list = "]" not in line
+            continue
+        key = _TOML_KEY.match(line)
+        name = key.group(1).strip("\"'") if key else ""
+        if table == "tool.poetry.dependencies" and name and name != "python":
+            return True
+        if table == "project" and name == "dependencies":
+            value = line.split("=", 1)[1].split("#", 1)[0]
+            if _TOML_STRING.search(value):
+                return True
+            in_list = "[" in value and "]" not in value
+    return False
+
+
+def _requirements_runtime(path: str, text: str) -> bool:
+    """Tell whether a requirements file lists runtime packages.
+
+    Args:
+        path: File path (``requirements-dev.txt`` style names are development-only).
+        text: File content.
+
+    Returns:
+        ``True`` for a runtime requirements file with at least one requirement.
+    """
+    if _DEV_REQUIREMENTS.search(_base(path).removeprefix("requirements")):
+        return False
+    lines = (raw.split("#", 1)[0].strip() for raw in text.splitlines())
+    return any(line and not line.startswith("-") for line in lines)
+
+
+def _declares_runtime_dependencies(snap: RepoSnapshot, path: str) -> bool:
+    """Tell whether one manifest may declare runtime dependencies (unknown means yes).
+
+    Args:
+        snap: Snapshot.
+        path: Manifest path.
+
+    Returns:
+        ``False`` only for manifests known to declare none (workflows, dev-only files,
+        empty ``package.json``/``pyproject.toml``/``go.mod`` sections).
+    """
+    name = _base(path)
+    if _ecosystem_of(path) == "github-actions":
+        return False
+    if _REQUIREMENTS.match(name):
+        return _requirements_runtime(path, snap.read(path))
+    reader = _RUNTIME_READERS.get(name)
+    return True if reader is None else reader(snap, path)
+
+
+def _package_runtime(snap: RepoSnapshot, path: str) -> bool:
+    """Tell whether a ``package.json`` declares runtime dependencies.
+
+    Args:
+        snap: Snapshot.
+        path: Manifest path.
+
+    Returns:
+        ``True`` for any runtime section with entries, or an unparseable manifest.
+    """
+    package = _package(snap, path)
+    if not package and snap.read(path).strip() not in ("", "{}"):
+        return True  # unparseable: assume the worst
+    return any(package.get(section) for section in _RUNTIME_SECTIONS)
+
+
+_RUNTIME_READERS: dict[str, Callable[[RepoSnapshot, str], bool]] = {
+    "pyproject.toml": lambda snap, path: _toml_runtime_dependencies(snap.read(path)),
+    "go.mod": lambda snap, path: _GO_REQUIRE.search(snap.read(path)) is not None,
+    "package.json": _package_runtime,
+}
+"""Manifests whose runtime dependencies can be read (Strategy registry); others count."""
 
 
 def update_automation(snap: RepoSnapshot) -> Iterator[Finding]:
@@ -274,7 +399,14 @@ def update_automation(snap: RepoSnapshot) -> Iterator[Finding]:
     configs = sorted(p for p in snap.paths if p.lower() in _UPDATE_CONFIGS)
     if not configs and '"renovate"' not in snap.read("package.json"):
         listed = ", ".join(sorted(ecosystems))
-        yield _finding("SEC-SUPPLY-010", None, evidence=f"ecosystems: {listed}", key="updates")
+        manifests = (p for p in sorted(snap.paths) if _ecosystem_of(p) is not None)
+        if any(_declares_runtime_dependencies(snap, p) for p in manifests):
+            yield _finding("SEC-SUPPLY-010", None, evidence=f"ecosystems: {listed}", key="updates")
+            return
+        # Nothing ships to users: updates still matter (CI actions, dev tools), but less.
+        evidence = f"ecosystems: {listed} (no runtime dependencies)"
+        found = _finding("SEC-SUPPLY-010", None, evidence=evidence, key="updates")
+        yield replace(found, severity=Severity.LOW)
         return
     dependabot = next((p for p in configs if "dependabot" in p), None)
     if dependabot is None:
@@ -449,7 +581,9 @@ def ci_tooling(snap: RepoSnapshot) -> Iterator[Finding]:
     text = "\n".join(snap.read(p) for p in ci_files).lower()
     anchor = ci_files[0]
     automated = any(p.lower() in _UPDATE_CONFIGS for p in snap.paths)
-    if _ecosystems(snap) and not automated and not any(word in text for word in _SCA):
+    # Dependency scanners cover package ecosystems, not CI actions.
+    packages = set(_ecosystems(snap)) - {"github-actions"}
+    if packages and not automated and not any(word in text for word in _SCA):
         yield _finding("SEC-SUPPLY-015", anchor, key="sca")
     if not any(word in text for word in _SAST):
         yield _finding("SEC-OTHER-014", anchor, key="sast")

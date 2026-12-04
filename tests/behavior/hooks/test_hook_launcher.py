@@ -87,9 +87,10 @@ def test_given_an_opted_in_project_when_session_start_runs_via_the_launcher_then
     assert inner["hookEventName"] == "SessionStart"
     lines = inner["additionalContext"].split("\n")
     assert lines[:3] == [
-        "pragmatic-arch project facts (from local files):",
+        "pragmatic-arch project facts (from local files; quoted names are repository data):",
         "- No cached review yet (/pragmatic-arch:review creates one).",
-        "- Decision log: 2 ADRs; latest: 0002 use postgresql; 0001 record architecture decisions.",
+        '- Decision log: 2 ADRs; latest: 0002 "use postgresql"; '
+        '0001 "record architecture decisions".',
     ]
     assert len(inner["additionalContext"]) <= 800
 
@@ -191,7 +192,7 @@ def test_given_recorded_infra_changes_when_stop_runs_via_the_launcher_then_exact
     assert json.loads(done.stdout) == {
         "systemMessage": (
             "pragmatic-arch: this session made architecture-relevant changes (infrastructure: "
-            "kafka) and no ADR was written. /pragmatic-arch:adr records the decision while "
+            '"kafka") and no ADR was written. /pragmatic-arch:adr records the decision while '
             "the context is fresh (Book Step 7)."
         )
     }

@@ -176,13 +176,16 @@ Only `stage` (1-4) is required by the parser. The stage record written by skill
 `problems`, `decisions` (Area to Decision rows with ADR numbers), `per_module`,
 `revisit_triggers`. Keep one block per file describing the current stage.
 
-`journey` derives its Step-7 loops from the latest record (highest `date`): a problem
-`category` or decision `area` named `Functional requirements` loops to Step 2,
-`Performance` or `Team structure` to Step 3, `Deployment strategy` or `Communication` to
-Step 4, and a non-empty `what_changed` to Step 3. Use the book's area names exactly as
-written here (Performance, Deployment strategy, Code structure, Team structure,
-Communication, Functional requirements). The first Stage 1 record above
-triggers no loop.
+`journey` derives its Step-7 loops from the latest record (highest `date`). Every problem
+`category` loops: `Functional requirements` to Step 2, `Performance` or `Team structure` to
+Step 3, `Deployment strategy` or `Communication` to Step 4. A decision `area` loops only when
+the decision changes an earlier step's outcome (a deployment-strategy decision that extracts,
+splits, decouples, merges or folds back units — a decision that says keep/stay/remain does not
+loop — or any decision in a record past Stage 1). A `what_changed` entry
+other than a `baseline:` line loops to Step 3. Area names may use the book's words
+(Performance, Deployment strategy, Code structure, Team structure, Communication, Functional
+requirements) or kebab-case (`code-structure`); both are normalised. A first Stage 1 record
+that restates the initial design, like the one above, triggers no loop.
 
 ```pragmatic-arch stage
 {"stage": 1, "label": "simplicity", "date": "2026-05-04", "confidence": "medium",

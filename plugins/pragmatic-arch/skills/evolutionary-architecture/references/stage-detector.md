@@ -42,9 +42,11 @@ When answers and proxies disagree, the answers win; write the disagreement into 
 
 ## The answers file
 
-Save what the user tells you as JSON at `.pragmatic-arch/stage-answers.json` and run
-`stage --answers .pragmatic-arch/stage-answers.json`. Use `null` for unknowns; never
-invent numbers. Keys the skill collects (all optional):
+Save what the user tells you as JSON (at `.pragmatic-arch/stage-answers.json` when they want
+it kept, otherwise a temporary file) and run `stage --answers FILE`. Use `null` for unknowns;
+never invent numbers. A key that does not apply (no revenue in a non-profit or internal
+back-office, a single module) is `null` too: say "not applicable" in the record instead of
+asking again. Keys the skill collects (all optional):
 
 ```json
 {

@@ -3,14 +3,17 @@
 Redaction is a Pipeline of regex passes (private-key blocks, URL credentials, bearer
 tokens, well-known token shapes, then ``key = value`` assignments). Every pass masks with
 the same :func:`_mask` function, which leaves already-masked values untouched, so
-:func:`redact` is idempotent. Book Step 8 (exposed passwords and sensitive data in logs):
-tool output must never re-expose the secret it reports. Every pattern uses bounded
+:func:`redact` is idempotent. Only vendor-prefixed token shapes (``AKIA…``, ``ghp_…``)
+keep their first characters, which are public format markers; passwords and other
+generic values are masked entirely, because their first characters are the secret.
+Book Step 8 (exposed passwords and sensitive data in logs): tool output must never
+re-expose the secret it reports. Every pattern uses bounded
 quantifiers around its anchors so redaction stays linear on minified or adversarial
 input (hooks run it on every edit).
 
 Examples:
     >>> redact('password = "hunter2hunter2"')
-    'password = "hunt****"'
+    'password = "****"'
     >>> tokens("getUserByID")
     ('get', 'user', 'by', 'id')
 """
@@ -82,25 +85,27 @@ _ASSIGNMENT = re.compile(
     )
     (?: "(?P<dq>[^"\n]+)"?
       | '(?P<sq>[^'\n]+)'?
-      | (?P<bare>[^\s"',;]+)
+      | (?P<bare>[^\s"']\S*)
     )
     """
 )
 
 
-def _mask(value: str) -> str:
-    """Mask one secret value, keeping a short prefix only for long values.
+def _mask(value: str, *, keep_prefix: bool = False) -> str:
+    """Mask one secret value.
 
     Args:
         value: The secret text (without surrounding quotes).
+        keep_prefix: Keep the first four characters of long values; only for vendor
+            token shapes, whose prefix is a public format marker.
 
     Returns:
-        ``value`` unchanged when it is already masked, otherwise its first four
-        characters (only when it has at least 12) followed by :data:`MASK`.
+        ``value`` unchanged when it is already masked, otherwise :data:`MASK`, preceded
+        by the first four characters when ``keep_prefix`` and the value has at least 12.
     """
     if _MASKED.fullmatch(value):
         return value
-    keep = value[:_KEEP] if len(value) >= _KEEP_MIN_LENGTH else ""
+    keep = value[:_KEEP] if keep_prefix and len(value) >= _KEEP_MIN_LENGTH else ""
     return keep + MASK
 
 
@@ -167,9 +172,9 @@ def _token(match: re.Match[str]) -> str:
         match: Match of :data:`_TOKEN_SHAPES`.
 
     Returns:
-        The masked token.
+        The masked token (its vendor prefix kept).
     """
-    return _mask(match.group("value"))
+    return _mask(match.group("value"), keep_prefix=True)
 
 
 def _assignment(match: re.Match[str]) -> str:
@@ -203,8 +208,10 @@ _PASSES: tuple[Callable[[str], str], ...] = (
 def redact(text: str) -> str:
     """Mask secrets (keys, tokens, passwords, private keys) in free text.
 
-    Long secrets keep their first four characters so the kind of credential stays
-    recognisable; short ones are replaced entirely. The function is idempotent.
+    Vendor token shapes keep their first four characters so the kind of credential stays
+    recognisable; every other value (passwords, generic keys, URL credentials, bearer
+    tokens) is replaced entirely. Unquoted assignment values run to the next whitespace.
+    The function is idempotent.
 
     Args:
         text: Any text, typically an evidence snippet or a log line.
@@ -342,6 +349,43 @@ def line_index(text: str) -> Callable[[int], int]:
     starts = [i for i, char in enumerate(text) if char == "\n"]
     size = len(text)
     return lambda offset: bisect.bisect_left(starts, min(max(offset, 0), size)) + 1
+
+
+_NAME_UNSAFE = re.compile(r"[^A-Za-z0-9 ._/-]+")
+_NAME_CUT = "..."
+NAME_CHARS = 40
+"""Longest repository-controlled name shown to the model."""
+
+
+def quote_name(text: str, *, max_len: int = NAME_CHARS, keep_end: bool = False) -> str:
+    """Render a repository-controlled name (ADR title, module, file, component) as data.
+
+    Hooks put such names into the model's context; a hostile repository could name a
+    file or module after an instruction. Every character outside ``[A-Za-z0-9 ._/-]`` is
+    dropped (so the name cannot close the quotes or carry markup), whitespace collapses,
+    the length is capped and the result is wrapped in double quotes.
+
+    Args:
+        text: Untrusted name.
+        max_len: Maximum length inside the quotes (``...`` marks a cut).
+        keep_end: Keep the end instead of the start (file paths: the file name matters).
+
+    Returns:
+        The quoted, bounded name.
+
+    Examples:
+        >>> quote_name("0001 use `postgres`; now!")
+        '"0001 use postgres now"'
+    """
+    cleaned = " ".join(_NAME_UNSAFE.sub(" ", _ANSI.sub("", text)).split())
+    if len(cleaned) > max_len:
+        room = max(max_len - len(_NAME_CUT), 0)
+        cleaned = (
+            _NAME_CUT + cleaned[len(cleaned) - room :].lstrip()
+            if keep_end
+            else cleaned[:room].rstrip() + _NAME_CUT
+        )
+    return f'"{cleaned}"'
 
 
 _ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")

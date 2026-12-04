@@ -2,7 +2,7 @@
 description: "Assess team, skills, infrastructure, SLA, traffic, budget and deadline; computes the numbers into environment.md."
 argument-hint: "[optional notes]"
 disable-model-invocation: true
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Agent, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
 ---
 
 # /pragmatic-arch:environment — Step 3

@@ -20,8 +20,8 @@ Rules:
 | `what_changed` | list of `{area, previous, current, note?}` | areas: customers, users, traffic, features, team, requirements, modules |
 | `numbers` | object | `rps_avg`, `rps_peak`, `latency_ms_p95`, `instances`, `infra_cost_share` (0–1), `team_size`; `null` when unknown |
 | `drivers` | object | `performance`, `complexity`, `maintainability` → `{level: low\|medium\|high, trend: up\|down\|flat}` |
-| `focus_driver` | string | the one driver this stage restores |
-| `problems` | list of `{problem, category}` | category: `performance`, `deployment-strategy`, `code-structure`, `team-structure`, `communication`, `functional-requirements` |
+| `focus_driver` | string | the one driver this stage restores; `coupling` when coupled deployment units, not performance, put the system at Stage 3 |
+| `problems` | list of `{problem, category}` | category: `performance`, `deployment-strategy`, `code-structure`, `team-structure`, `communication`, `functional-requirements` (the book's words, e.g. `Code structure`, are accepted too) |
 | `decisions` | list of `{area, decision, adr}` | the Area → Decision table; `adr` is the 4-digit number or `null` while drafting |
 | `per_module` | object | module name → stage (1–4) |
 | `revisit_triggers` | list of strings | measurable conditions that reopen the record |

@@ -104,3 +104,37 @@ def test_guard_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bash_guard, "_check", explode)
     assert check_command("git add .env") is None
     assert check_command(42) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git add .envrc",
+        "git add config/credentials.json",
+        "git add .npmrc",
+        "git add infra/terraform.tfstate",
+        "git add infra/terraform.tfstate.backup",
+        "xargs git add .env",
+        "find . -name x | xargs -r -n1 -I{} git add .env",
+        "timeout -s KILL 10 git add server.key",
+    ],
+)
+def test_more_secret_material_and_wrappers_are_denied(command: str) -> None:
+    decision = check_command(command)
+    assert decision is not None
+    assert decision[0] == "deny"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git add i18n/translations.key",
+        "git add locales/messages.key",
+        "git add talks/slides.key",
+        "git add credentials.json.example",
+        "xargs echo",
+        "xargs",
+    ],
+)
+def test_non_secret_key_files_are_not_denied(command: str) -> None:
+    assert check_command(command) is None

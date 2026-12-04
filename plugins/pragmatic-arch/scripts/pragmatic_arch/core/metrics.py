@@ -239,6 +239,9 @@ class ReviewMetrics(TypedDict, total=False):
     suppressed_by: dict[str, int]
     timings_s: dict[str, float]
     order: list[str]
+    crashed: list[str]
+    load_failures: list[str]
+    incomplete: list[str]
 
 
 METRICS_TYPES: Mapping[str, type] = {

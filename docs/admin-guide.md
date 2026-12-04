@@ -13,7 +13,7 @@ reference); this page shows how they apply to this plugin. Examples use placehol
 | Marketplace name | `pragmatic-arch-marketplace` |
 | Plugin id | `pragmatic-arch@pragmatic-arch-marketplace` |
 | Code location | `~/.claude/plugins/cache/pragmatic-arch-marketplace/pragmatic-arch/<version>/` (only the `plugins/pragmatic-arch/` folder is copied) |
-| Data location | the plugin home: `$PRAGMATIC_ARCH_HOME` when set, else `~/.local/share/pragmatic-arch` (Linux; `$XDG_DATA_HOME/pragmatic-arch` when set), `~/Library/Application Support/pragmatic-arch` (macOS) or `%LOCALAPPDATA%\pragmatic-arch` (Windows), holding `cache/`, `state/` and an optional `policy.json`. Not Claude Code's plugin data directory (the Bash tool running `pa` cannot see it), so uninstalling leaves it in place: delete the folder to remove it. `pa doctor` prints the resolved path. |
+| Data location | the plugin home: `$PRAGMATIC_ARCH_HOME` when set to an absolute path (a relative value is ignored), else `~/.local/share/pragmatic-arch` (Linux; `$XDG_DATA_HOME/pragmatic-arch` when set), `~/Library/Application Support/pragmatic-arch` (macOS) or `%LOCALAPPDATA%\pragmatic-arch` (Windows), holding `cache/`, `state/` and an optional `policy.json`. Not Claude Code's plugin data directory (the Bash tool running `pa` cannot see it), so uninstalling leaves it in place: delete the folder to remove it. `pa doctor` prints the resolved path. |
 | Runtime needs | Python 3.10+ on `PATH` (or `PRAGMATIC_ARCH_PYTHON`), a POSIX `sh` (Git Bash on Windows), optional `git`; no network |
 | Context cost | about 2,300 tokens always on (skill and agent descriptions); hooks cost nothing until they speak. Check with `claude plugin details pragmatic-arch`. |
 | Plugin options | `hooks_enabled` (boolean, default `true`), `hook_profile` (`minimal`/`standard`/`strict`, default `standard`) |
@@ -132,8 +132,23 @@ floors that no repository can lower:
 }
 ```
 
-While a policy is present, the secret and command guards also keep running in repositories that
-set `"hooks": {"enabled": false}`. Deploy the file outside every repository and point the plugin
+What a policy guarantees:
+
+- `locked_rules` cannot be suppressed by anything in a repository: `disabled_rules`, inline
+  `pa-ignore[...]` or `pa-ignore[*]`, `ignore_paths` and the baseline are all ignored for them,
+  in `pa review`/`pa scan` and in the hooks.
+- While any policy is active, the `pre-write` guard denies secret material even when the
+  repository suppresses it (inline markers, `ignore_paths`, `disabled_rules`), and its deny
+  reason no longer suggests `pa-ignore`.
+- Catch-all `ignore_paths` entries (`**`, `*`, `*/**`, `[!.]*` ...) are a policy violation: they
+  are dropped and `doctor` shows the warning. `max_ignore_globs` caps the rest; note that
+  ignored paths still drop files from the `pa review` listing.
+- The secret and command guards keep running in repositories that set
+  `"hooks": {"enabled": false}`, and a hostile config file (FIFO, device, symlink out of the
+  repository, over 256 KB, invalid JSON) cannot switch them off: the hooks fall back to the
+  policy-raised defaults.
+
+The policy file itself must be a regular file of at most 256 KB. Deploy the file outside every repository and point the plugin
 at it through the managed `env` block, so hooks and CLI runs read the same file:
 
 ```json
@@ -176,6 +191,17 @@ Without it, hooks exit silently and commands print an install hint. Ship Python 
 developer image, or point the launcher at a managed interpreter through the managed `env` block
 (`"PRAGMATIC_ARCH_PYTHON": "/opt/python3.12/bin/python3"`). `/pragmatic-arch:doctor` shows the
 interpreter it found.
+
+## Gate CI on reviews
+
+`pa review` and `pa scan` exit 0 when nothing reaches `--fail-on`, 1 when a finding does, 2 on
+a usage or configuration error, and **3** when `--fail-on` is not `none` and an analyzer
+crashed or failed to load (the review is incomplete, so a green gate would be misleading).
+Every run prints `pa: N analyzers incomplete: ...` to stderr when an analyzer crashed, was
+skipped with an error, ran past its budget, failed to load, or the snapshot was truncated.
+With `--out DIR` the full report goes to `DIR/architecture-review.{md,json}` and stdout
+carries only a summary (counts by severity, stage, top 10 findings, report paths); the top
+findings always include every HIGH security finding.
 
 ## Audit
 

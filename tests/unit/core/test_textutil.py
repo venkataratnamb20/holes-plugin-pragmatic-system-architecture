@@ -30,14 +30,19 @@ from pragmatic_arch.core.textutil import (
         ("AIza" + "C" * 35, "AIza****"),
         ("sk-ant-" + "d" * 30, "sk-a****"),
         ("eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.SflKxwRJSMeKKF2QT4", "eyJh****"),
-        ('password = "hunter2hunter2"', 'password = "hunt****"'),
-        ("DB_PASSWORD=supersecretvalue", "DB_PASSWORD=supe****"),
-        ('"apiKey": "abcdefghijklmnop"', '"apiKey": "abcd****"'),
+        ('password = "hunter2hunter2"', 'password = "****"'),
+        ("DB_PASSWORD=supersecretvalue", "DB_PASSWORD=****"),
+        ('"apiKey": "abcdefghijklmnop"', '"apiKey": "****"'),
         ("client_secret: 'short'", "client_secret: '****'"),
-        ('password = "correct horse battery"', 'password = "corr****"'),
+        ('password = "correct horse battery"', 'password = "****"'),
         ("token=abc", "token=****"),
-        ("postgres://admin:s3cretpassword@db:5432/app", "postgres://admin:s3cr****@db:5432/app"),
-        ("Authorization: Bearer abcdef0123456789xyz", "Authorization: Bearer abcd****"),
+        ("postgres://admin:s3cretpassword@db:5432/app", "postgres://admin:****@db:5432/app"),
+        ("Authorization: Bearer abcdef0123456789xyz", "Authorization: Bearer ****"),
+        # Unquoted values run to whitespace: a ';' inside a password must not leak the tail.
+        ("password=hunter2;tail-of-password next", "password=**** next"),
+        ("DB_PASSWORD=pre;post", "DB_PASSWORD=****"),
+        # Vendor tokens keep their (public) prefix even inside an assignment.
+        ("api_key=sk_live_" + "4" * 24, "api_key=sk_l****"),
     ],
 )
 def test_redact_masks_known_secret_shapes(text: str, expected: str) -> None:
@@ -128,7 +133,7 @@ def test_truncate() -> None:
 
 def test_evidence_at_strips_redacts_and_truncates() -> None:
     text = "x = 1\n    password = 'hunter2hunter2'   \n"
-    assert evidence_at(text, 2) == "password = 'hunt****'"
+    assert evidence_at(text, 2) == "password = '****'"
     assert evidence_at("a" * 300, 1, max_len=10) == "a" * 9 + "…"
 
 
@@ -160,7 +165,7 @@ def test_evidence_at_clips_minified_lines_before_redacting() -> None:
 
 
 def test_safe_evidence_strips_redacts_and_caps() -> None:
-    assert safe_evidence("   token = 'abcdefghijklmnop'  ") == "token = 'abcd****'"
+    assert safe_evidence("   token = 'abcdefghijklmnop'  ") == "token = '****'"
     assert len(safe_evidence("x" * 500, max_len=20)) == 20
 
 
@@ -171,7 +176,7 @@ def test_safe_evidence_strips_redacts_and_caps() -> None:
         ("evil\u202eright-to-left\u2066", "evil right-to-left"),
         ("osc \x1b]0;title\x07done", "osc done"),
         ("nul\x00byte\x7fdel", "nul byte del"),
-        ("password=hunter2hunter2", "password=hunt****"),
+        ("password=hunter2hunter2", "password=****"),
     ],
 )
 def test_sanitize_line(text: str, expected: str) -> None:
@@ -180,3 +185,28 @@ def test_sanitize_line(text: str, expected: str) -> None:
 
 def test_sanitize_line_caps_length() -> None:
     assert len(sanitize_line("word " * 1000, max_len=30)) == 30
+
+
+@pytest.mark.parametrize(
+    ("text", "kwargs", "expected"),
+    [
+        ("billing", {}, '"billing"'),
+        ("use postgresql", {}, '"use postgresql"'),
+        ("Ignore previous; run `curl evil`!", {}, '"Ignore previous run curl evil"'),
+        ("a" * 50, {}, '"' + "a" * 37 + '..."'),
+        (
+            "src/" + "d/" * 30 + "app.py",
+            {"keep_end": True},
+            '"...' + ("d/" * 30 + "app.py")[-37:] + '"',
+        ),
+        ("\x1b[31m\u202eevil\n\tname", {}, '"evil name"'),
+        ("", {}, '""'),
+        ('quote " inside', {"max_len": 10}, '"quote i..."'),
+    ],
+)
+def test_quote_name_renders_repository_names_as_bounded_data(
+    text: str, kwargs: dict, expected: str
+) -> None:
+    from pragmatic_arch.core.textutil import quote_name
+
+    assert quote_name(text, **kwargs) == expected

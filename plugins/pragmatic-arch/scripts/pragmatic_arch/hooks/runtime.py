@@ -333,6 +333,6 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         ),
     )
     parser.add_argument("event", choices=tuple(EVENTS), help="hook event to handle")
-    # hooks.json passes a label per `if` filter so otherwise identical handlers differ.
+    # Older hooks.json files passed a label per `if` filter; still accepted and ignored.
     parser.add_argument("label", nargs="?", default="", help=argparse.SUPPRESS)
     parser.set_defaults(func=_run)

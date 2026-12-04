@@ -32,7 +32,7 @@ def test_at_builds_a_complete_finding_and_redacts_evidence() -> None:
         remedy="Pass values as query parameters.",
         step=8,
         location=Location("app/db.py", 12),
-        evidence="execute(q) # password=hunt****",
+        evidence="execute(q) # password=****",
         confidence="high",
         key="",
         added=False,

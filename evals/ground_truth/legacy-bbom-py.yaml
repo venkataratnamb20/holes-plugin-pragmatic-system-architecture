@@ -401,7 +401,7 @@ findings:
 - id: LB-30
   category: inverted-test-pyramid
   severity: medium
-  expected_detector: TST-INVERTED
+  expected_detector: agent
   file: tests/test_app.py
   line: null
   description: Only 2 tests, both end-to-end through the Flask test client against a real Postgres (data

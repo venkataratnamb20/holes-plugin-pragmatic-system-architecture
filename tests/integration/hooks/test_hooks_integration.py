@@ -77,18 +77,10 @@ def test_every_handler_is_a_fail_open_shell_command_to_a_known_event(hooks: dict
         assert handler["timeout"] == (10 if event == "SessionStart" else 5)
 
 
-def test_pre_bash_starts_python_only_for_the_guarded_commands(hooks: dict) -> None:
+def test_pre_bash_runs_for_every_bash_command(hooks: dict) -> None:
     bash = [h for e, m, h in _handlers(hooks) if m == "Bash"]
-    assert [h["if"] for h in bash] == [
-        "Bash(git add *)",
-        "Bash(curl *)",
-        "Bash(wget *)",
-        "Bash(terraform *)",
-        "Bash(pip *)",
-    ]
-    commands = [h["command"] for h in bash]
-    assert len(set(commands)) == len(commands), "identical handlers could be deduplicated"
-    assert all("if" not in h for e, m, h in _handlers(hooks) if m != "Bash")
+    assert len(bash) == 1
+    assert all("if" not in h for e, m, h in _handlers(hooks))
 
 
 def _main(argv: list[str], payload: dict, monkeypatch: pytest.MonkeyPatch) -> str:
@@ -111,7 +103,8 @@ def test_cli_main_runs_hooks_end_to_end_with_real_config_and_state(
         monkeypatch,
     )
     assert json.loads(start)["hookSpecificOutput"]["additionalContext"].startswith(
-        "pragmatic-arch project facts (from local files):\n- No cached review yet"
+        "pragmatic-arch project facts (from local files; quoted names are repository data):\n"
+        "- No cached review yet"
     )
     nudge = _main(
         ["hook", "user-prompt"],

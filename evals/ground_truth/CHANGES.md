@@ -133,3 +133,13 @@ rubric with only the evidence in the repository:
 The `MOD-DOMAIN-IN-BUILDING-BLOCKS` false positives on `common/models/src/*.ts` listed above
 are gone too. The rule now leaves a versioned package imported by two or more deployables to
 the deployment analyzer, which reports it as DM-04.
+
+## Iteration 2 (after LLM scenario evals and final reviews)
+
+- **legacy-bbom-py / LB-30 → `expected_detector: agent`** and removed from `evals/baseline.json`.
+  The suite has 2 tests. The book gives no shape verdict for a suite that small, and the
+  book-fidelity review (R3) asked the analyzer to label fewer than 10 tests
+  `insufficient-data` rather than "inverted". `tests_shape` now abstains (INFO "too few tests to
+  judge the test shape"); the `test-reviewer` agent makes the judgement, as the scenario
+  transcript for this sample shows. The category and severity of the truth are unchanged;
+  LB-31 (missing tests on money logic) is now matched by the analyzer instead.

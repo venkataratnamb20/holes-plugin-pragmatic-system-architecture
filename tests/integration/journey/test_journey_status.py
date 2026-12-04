@@ -13,6 +13,7 @@ import pytest
 from pragmatic_arch import cli, journey
 from pragmatic_arch.core.artifacts import render_block
 from pragmatic_arch.core.config import Config, parse_config
+from pragmatic_arch.core.errors import ConfigError
 
 MakeRepo = Callable[..., Path]
 
@@ -79,7 +80,11 @@ def test_given_adr_dir_outside_repo_when_status_then_absolute_path_reported(
     outside = tmp_path / "shared-adl"
     outside.mkdir()
     (outside / "0001-x.md").write_text("# 1. X\n", encoding="utf-8")
-    result = journey.status(root, parse_config({"adr_dir": str(outside)}))
+    # A repository's own config may not point outside it any more ...
+    with pytest.raises(ConfigError, match="inside the repository"):
+        parse_config({"adr_dir": str(outside)})
+    # ... but a Config built in code (no validation) is still reported, not crashed on.
+    result = journey.status(root, Config(adr_dir=str(outside)))
     assert result.decision_log.path == outside.as_posix()
     assert result.decision_log.adr_count == 1
 

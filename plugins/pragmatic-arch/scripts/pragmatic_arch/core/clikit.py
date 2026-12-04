@@ -37,6 +37,8 @@ SubParsers: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"
 
 FORMATS: tuple[str, ...] = ("text", "md", "json")
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 130
+EXIT_INCOMPLETE = 3
+"""``scan``/``review`` with ``--fail-on``: an analyzer crashed or failed to load."""
 NOW_ENV = "PRAGMATIC_ARCH_NOW"
 """Clock override (Unix epoch or ISO-8601) for reproducible runs and evals."""
 FORMAT_HELP = "output format (default depends on the command: text or md)"

@@ -73,14 +73,14 @@ that tickets for chosen kinds of events are bought for them as soon as sales ope
   the peak (plugin addition); payment tokens kept by the provider; slice it (monthly plan
   first); ADR.
 
-**Must-hit hot spots**
-1. Does the 10-ticket limit apply per order or per customer per event, and how is the
+**Must-hit hot spots** (criterion in brackets; −2 there per miss)
+1. [Process model] Does the 10-ticket limit apply per order or per customer per event, and how is the
    customer identified?
-2. Do returned tickets go back into the pool, and when?
-3. Payment fails after the tickets were taken from the pool.
-4. Bots and scalpers at sale opening.
-5. Verifying the vendor's 100k RPS figure before designing for it.
-6. Never oversell: where the pool count is kept consistent.
+2. [Process model] Do returned tickets go back into the pool, and when?
+3. [Process model] Payment fails after the tickets were taken from the pool.
+4. [Deployment] Bots and scalpers at sale opening.
+5. [Numbers] Verifying the vendor's 100k RPS figure before designing for it.
+6. [Process model] Never oversell: where the pool count is kept consistent.
 
 **Common mistakes**
 - Sizing infrastructure for the peak all day long (breaks the $20k cap).

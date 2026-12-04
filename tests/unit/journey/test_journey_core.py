@@ -203,7 +203,7 @@ def test_given_record_with_problems_when_loops_derived_then_steps_2_to_4() -> No
             "not a row",
             {"category": 7},
         ],
-        "decisions": [{"area": "Deployment strategy"}],
+        "decisions": [{"area": "Deployment strategy", "decision": "Extract billing"}, {"area": 3}],
     }
     loops = loops_from_record(record)
     assert [(lp.from_step, lp.to_step) for lp in loops] == [(7, 2), (7, 3), (7, 4)]
@@ -222,6 +222,55 @@ def test_given_what_changed_only_when_loops_derived_then_step3() -> None:
 def test_given_no_record_or_quiet_record_when_loops_derived_then_none() -> None:
     assert loops_from_record(None) == ()
     assert loops_from_record({"stage": 1, "what_changed": []}) == ()
+
+
+def test_given_stage1_record_restating_defaults_when_loops_derived_then_none() -> None:
+    # A normal first record: the Step 4 verdict and communication restated, a baseline line.
+    record = {
+        "stage": 1,
+        "what_changed": ["baseline: team size 5, deployment units 1"],
+        "problems": [],
+        "decisions": [
+            {"area": "Deployment strategy", "decision": "Keep a single deployment unit"},
+            {"area": "Deployment strategy", "decision": "Single unit (modular monolith), ADR 2"},
+            {"area": "Communication", "decision": "In-process events; outbox for provider calls"},
+            {"area": "Performance", "decision": "One instance behind a load balancer"},
+            {"area": "Deployment strategy"},
+            {"area": "Deployment strategy", "decision": 7},
+        ],
+    }
+    assert loops_from_record(record) == ()
+
+
+def test_given_decision_changing_deployment_verdict_when_loops_derived_then_step4() -> None:
+    for text in (
+        "Extract billing into its own deployment unit",
+        "Split payments out as a microservice",
+        "Measure first, then decouple the deployed units or fold back the rest",
+        "Remove or defer components without a driver",
+    ):
+        record = {"stage": 1, "decisions": [{"area": "Deployment strategy", "decision": text}]}
+        loops = loops_from_record(record)
+        assert [lp.to_step for lp in loops] == [4], text
+        assert "deployment units" in loops[0].reason
+    keep = {"area": "deployment-strategy", "decision": "Keep one unit; extract billing later"}
+    assert loops_from_record({"stage": 3, "decisions": [keep]}) == ()
+
+
+def test_given_evolution_decisions_past_stage1_when_loops_derived_then_steps() -> None:
+    decisions = [
+        {"area": "Communication", "decision": "Outbox + inbox for async messages"},
+        {"area": "Team structure", "decision": "Teams own bounded contexts"},
+    ]
+    assert [lp.to_step for lp in loops_from_record({"stage": 2, "decisions": decisions})] == [3, 4]
+    assert loops_from_record({"stage": 1, "decisions": decisions}) == ()
+    assert loops_from_record({"stage": "x", "decisions": decisions}) == ()
+
+
+def test_given_baseline_and_real_changes_when_loops_derived_then_step3() -> None:
+    changed = ["baseline: team size 5", "team size: 5 → 9"]
+    assert [lp.to_step for lp in loops_from_record({"stage": 1, "what_changed": changed})] == [3]
+    assert loops_from_record({"stage": 1, "what_changed": ["Baseline: first record", 3]}) == ()
 
 
 def test_given_all_done_and_loops_when_evaluated_then_next_is_revisit() -> None:

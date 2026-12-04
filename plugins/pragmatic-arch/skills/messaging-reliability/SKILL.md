@@ -1,6 +1,6 @@
 ---
 name: messaging-reliability
-description: "Use when modules or services talk through events, queues or a broker (Kafka, RabbitMQ, SQS, Service Bus, Celery), or when choosing sync vs async, delivery guarantees, outbox/inbox, idempotent consumers, retries or dead-letter queues."
+description: "Use when modules or services talk through events, queues or a broker (Kafka, RabbitMQ, SQS, Celery), when messages are duplicated, lost or processed twice, or when choosing sync vs async, delivery guarantees, outbox/inbox, retries or dead-letter queues."
 user-invocable: false
 ---
 
@@ -25,9 +25,12 @@ cap, a dead-letter path and housekeeping — sized to the system's current stage
 4. **Guarantee per flow, chosen by the business cost of loss vs duplication**: at-most-once
    (loss acceptable), at-least-once via outbox (nothing may be lost), exactly-once
    processing via inbox plus an idempotent handler (duplicates would hurt). No silver bullet.
-5. **Stage-aware.** In Stage 1 an in-memory queue without outbox/inbox is fine while
-   failures are rare (about one every two weeks → fix by hand). Add outbox and inbox when
-   failures reach dozens a day, and always once messages cross process boundaries.
+5. **Business cost of loss first, frequency second.** In Stage 1 an in-memory queue without
+   outbox/inbox is fine for internal events while failures are rare (about one every two
+   weeks → fix by hand) and a lost one is cheap to repair. Add outbox and inbox when failures
+   reach dozens a day, always once messages cross process boundaries, and from the start for
+   work that must not be lost, such as calls to an external provider moved off the request
+   path (payments, payouts, contracts).
 6. **Retries are capped** (the book suggests 5 or 10 attempts), then the message moves to a
    dead-letter queue automatically. Never an endless retry loop; never delete poison
    messages by hand.
@@ -37,6 +40,19 @@ cap, a dead-letter path and housekeeping — sized to the system's current stage
 9. **No external broker inside a monolith without a trigger**: message volume beyond what
    the in-memory queue handles, operational pain with it, or preparing a module for
    extraction. Once units are separate processes, a broker is required; run 3 instances.
+
+## When a broker is requested without a trigger
+
+"Add Kafka", "we need RabbitMQ between the modules": do not install it, and do not wave it
+away. Ask what it should fix (volume, lost events, preparing an extraction, a team's wish),
+then compute: messages per second with `pa capacity rps --requests-per-day N`, today's
+lost or stuck events, and whether any flow crosses deployment units (`pa scan messaging
+deployment`). Explain with those numbers, respectfully, why the in-process queue (or an
+outbox table) still covers it, offer that smallest step, and name the revisit triggers
+(message rate, lost events per day, a unit being extracted). Ask before writing an ADR,
+`deployment.md` or code; if the user still chooses the broker, record their decision with its
+operating cost (3 instances, DLQ ownership) once they approve. Splitting units as well? Use the
+`deployment-strategy` skill's pushback steps.
 
 ## Procedure
 
@@ -59,9 +75,10 @@ cap, a dead-letter path and housekeeping — sized to the system's current stage
    `MSG-NO-DLQ` flags queues or consumers without a DLQ or retry cap;
    `MSG-OUTBOX-NO-CLEANUP` flags missing housekeeping. Metrics: `brokers`,
    `outbox_present`, `inbox_present`.
-8. **Record**: the communication matrix in `docs/architecture/deployment.md`, the
-   `communication` list of its `deployment` block, and an ADR for each new mechanism (broker,
-   outbox/inbox) via `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Add outbox and inbox for cross-module events"`.
+8. **Record, once the user agrees**: the communication matrix in
+   `docs/architecture/deployment.md`, the `communication` list of its `deployment` block, and
+   an ADR for each new mechanism (broker, outbox/inbox) via the `architecture-decision-log`
+   skill: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Add outbox and inbox for cross-module events"`.
 
 ## `pa` calls
 
@@ -95,6 +112,8 @@ Keep one `deployment` block per repository: edit the existing one instead of add
 
 ## Read when…
 
+- `${CLAUDE_PLUGIN_ROOT}/skills/architecture-journey/references/principles.md`: before
+  recommending a broker or any new component (the 12 guardrails).
 - [references/outbox-inbox.md](references/outbox-inbox.md): choosing a guarantee, the failure
   cases, outbox and inbox tables and processors, idempotent handler techniques, stage
   thresholds.

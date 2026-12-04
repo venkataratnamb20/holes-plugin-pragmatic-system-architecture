@@ -2,7 +2,7 @@
 description: "Decide one deployable or many (modular monolith vs microservices) from your drivers and numbers; records an ADR."
 argument-hint: "[optional context]"
 disable-model-invocation: true
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Agent, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
 ---
 
 # /pragmatic-arch:deployment — Step 4
@@ -14,7 +14,7 @@ microservices reference). Also load `pragmatic-arch:modular-monolith` when the v
 unit, and `pragmatic-arch:messaging-reliability` when the communication matrix has async edges.
 Default stance: one deployment unit until the drivers and the numbers say otherwise.
 
-## Inputs (§D blocks under `docs/architecture/`)
+## Inputs (the `pragmatic-arch` blocks under `docs/architecture/`)
 - `drivers` (key drivers), `domain/context-map.json` (contexts, relations → communication
   matrix, complexity), `environment` (competency, infra_team, rps, budget, deadline).
 
@@ -28,7 +28,9 @@ Default stance: one deployment unit until the drivers and the numbers say otherw
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide deployment --answers docs/architecture/deployment-answers.json`.
 3. Present the verdict with its reasons, the counter-forces, the heavy-operation exception and
    the revisit triggers; label plugin-default thresholds as such. The user decides.
-4. Record it: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Deployment strategy: [verdict]"`,
+4. Record the verdict the user accepted (theirs, even when it differs from the matrix; if a
+   deployment ADR already exists, supersede it with `--supersedes N` instead of adding a
+   duplicate): `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Deployment strategy: [verdict]"`,
    then fill the created file (problem, decision, pros and cons, considered alternatives, driver
    ids) and run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr lint`.
 5. Write `docs/architecture/deployment.md` with ONE fenced `pragmatic-arch deployment` block

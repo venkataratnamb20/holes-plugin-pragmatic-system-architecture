@@ -81,9 +81,9 @@
       "all_total": 14,
       "coverage_incl_agent": 0.0,
       "duplicates": 0,
-      "fp": 2,
+      "fp": 0,
       "gated": false,
-      "precision": 0.333,
+      "precision": 1.0,
       "recall_all": null,
       "recall_high": null,
       "required_analyzers": [],
@@ -126,9 +126,9 @@
       "all_total": 7,
       "coverage_incl_agent": 1.0,
       "duplicates": 3,
-      "fp": 0,
+      "fp": 2,
       "gated": true,
-      "precision": 1.0,
+      "precision": 0.833,
       "recall_all": 1.0,
       "recall_high": 1.0,
       "required_analyzers": [
@@ -205,22 +205,22 @@
       "fp": 0,
       "gated": false,
       "precision": 1.0,
-      "recall_all": 0.667,
-      "recall_high": 0.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
       "required_analyzers": [
         "tests_shape"
       ],
-      "static_high_matched": 0,
+      "static_high_matched": 1,
       "static_high_total": 1,
       "static_matched": 2,
-      "static_total": 3,
+      "static_total": 2,
       "thresholds": {
         "precision": 0.8,
         "recall_all": 0.8,
         "recall_high": 0.8,
         "source": "R4 \u00a71 row 7 (plus the exact shape label, gated separately)"
       },
-      "tp": 2
+      "tp": 1
     }
   },
   "gates": [
@@ -249,7 +249,7 @@
       "xfail": ""
     },
     {
-      "detail": "recall_high 1.0 (5/5), recall_all 1.0 (7/7), precision 1.0 (tp 10, fp 0)",
+      "detail": "recall_high 1.0 (5/5), recall_all 1.0 (7/7), precision 0.833 (tp 10, fp 2)",
       "name": "family:security-config",
       "passed": true,
       "xfail": ""
@@ -279,7 +279,7 @@
       "xfail": ""
     },
     {
-      "detail": "0.41 s (limit 10 s)",
+      "detail": "0.504 s (limit 10 s)",
       "name": "runtime:distributed-monolith-ts",
       "passed": true,
       "xfail": ""
@@ -303,7 +303,7 @@
       "xfail": ""
     },
     {
-      "detail": "0.294 s (limit 10 s)",
+      "detail": "0.407 s (limit 10 s)",
       "name": "runtime:greenfield-brief",
       "passed": true,
       "xfail": ""
@@ -327,7 +327,7 @@
       "xfail": ""
     },
     {
-      "detail": "0.406 s (limit 10 s)",
+      "detail": "0.495 s (limit 10 s)",
       "name": "runtime:legacy-bbom-py",
       "passed": true,
       "xfail": ""
@@ -357,7 +357,7 @@
       "xfail": ""
     },
     {
-      "detail": "0.467 s (limit 10 s)",
+      "detail": "0.62 s (limit 10 s)",
       "name": "runtime:modmonolith-py",
       "passed": true,
       "xfail": ""
@@ -401,17 +401,7 @@
         "missing": {}
       },
       "exit_code": 0,
-      "false_positives": [
-        {
-          "category": "tech-debt",
-          "confidence": "medium",
-          "fingerprint": "deb181edaa62e4b38c81bcc5991ed74df6e704b8",
-          "line": 51,
-          "path": "db/migrations/0001_initial_schema.sql",
-          "rule_id": "MSG-OUTBOX-NO-CLEANUP",
-          "severity": "low"
-        }
-      ],
+      "false_positives": [],
       "findings": 34,
       "matched": {
         "DM-01": "DB-SHARED-CONNECTION",
@@ -448,12 +438,12 @@
           "static": false
         }
       ],
-      "runtime_s": 0.41,
+      "runtime_s": 0.504,
       "stage": {
         "expected": 3,
         "observed": 3
       },
-      "stderr": "",
+      "stderr": "pa: 1 analyzers incomplete: history (skipped: needs a git repository)",
       "test_shape": {
         "accept": null,
         "observed": "insufficient-data"
@@ -461,8 +451,7 @@
       "tn_violations": [],
       "verdicts": {
         "duplicate": 6,
-        "excluded": 3,
-        "fp": 1,
+        "excluded": 4,
         "tp": 24
       },
       "world": "closed"
@@ -609,12 +598,12 @@
           "static": false
         }
       ],
-      "runtime_s": 0.294,
+      "runtime_s": 0.407,
       "stage": {
         "expected": 1,
         "observed": 1
       },
-      "stderr": "",
+      "stderr": "pa: 1 analyzers incomplete: history (skipped: needs a git repository)",
       "test_shape": {
         "accept": null,
         "observed": "none"
@@ -652,9 +641,18 @@
           "path": "migrations/001_init.sql",
           "rule_id": "SEC-CRYPT-001",
           "severity": "high"
+        },
+        {
+          "category": "infra-misconfiguration",
+          "confidence": "medium",
+          "fingerprint": "69b13841edb43325f39da460a4b764c1e7579180",
+          "line": 15,
+          "path": "utils.py",
+          "rule_id": "SEC-INFRA-018",
+          "severity": "medium"
         }
       ],
-      "findings": 48,
+      "findings": 49,
       "matched": {
         "LB-01": "SEC-SQLI-001",
         "LB-02": "SEC-SQLI-001",
@@ -683,7 +681,7 @@
         "LB-26": "MOD-CYCLE",
         "LB-27": "MOD-INTERNAL-IMPORT",
         "LB-29": "REL-BREAKING-MIGRATION",
-        "LB-30": "TST-INVERTED",
+        "LB-31": "TST-NONE",
         "LB-32": "HOL-NO-ADR",
         "LB-33": "REL-NO-CI",
         "LB-34": "HIS-LONG-BRANCH",
@@ -705,11 +703,11 @@
           "static": false
         },
         {
-          "expected_detector": "TST-*",
+          "expected_detector": "agent",
           "family": "testing",
-          "id": "LB-31",
-          "severity": "high",
-          "static": true
+          "id": "LB-30",
+          "severity": "medium",
+          "static": false
         },
         {
           "expected_detector": "SEC-*",
@@ -719,7 +717,7 @@
           "static": true
         }
       ],
-      "runtime_s": 0.406,
+      "runtime_s": 0.495,
       "stage": {
         "expected": 2,
         "observed": 2
@@ -738,7 +736,8 @@
         "adjudicated-tp": 3,
         "duplicate": 3,
         "excluded": 9,
-        "tp": 32
+        "tp": 32,
+        "unadjudicated": 1
       },
       "world": "open"
     },
@@ -762,16 +761,16 @@
       "exit_code": 0,
       "false_positives": [
         {
-          "category": "tech-debt",
+          "category": "infra-misconfiguration",
           "confidence": "medium",
-          "fingerprint": "cba1ff55b9d4d1d63e09a4280f101e726ca66b79",
-          "line": 8,
-          "path": "migrations/notifications/0001_create_outbox.sql",
-          "rule_id": "MSG-OUTBOX-NO-CLEANUP",
-          "severity": "low"
+          "fingerprint": "89602ebdf545c88460b9a6bac5a5865d888d8569",
+          "line": 43,
+          "path": "toolshed/notifications/infrastructure/smtp.py",
+          "rule_id": "SEC-INFRA-018",
+          "severity": "medium"
         }
       ],
-      "findings": 17,
+      "findings": 18,
       "matched": {
         "MM-01": "MOD-INTERNAL-IMPORT",
         "MM-02": "DB-CROSS-MODULE-QUERY",
@@ -781,12 +780,12 @@
         "MM-P3": "SEC-OTHER-014"
       },
       "missed": [],
-      "runtime_s": 0.467,
+      "runtime_s": 0.62,
       "stage": {
         "expected": 1,
         "observed": 1
       },
-      "stderr": "",
+      "stderr": "pa: 1 analyzers incomplete: history (skipped: needs a git repository)",
       "test_shape": {
         "accept": [
           "pyramid"
@@ -796,7 +795,7 @@
       "tn_violations": [],
       "verdicts": {
         "duplicate": 1,
-        "excluded": 9,
+        "excluded": 10,
         "fp": 1,
         "tp": 6
       },

@@ -6,8 +6,14 @@
   allowlist (SPEC v1.1 C.5): example env files, samples, fixtures and placeholder values
   such as ``changeme`` or ``${VAR}``;
 * :func:`unsuppressed` applies the same suppression chain as ``pa review`` (disabled
-  rules unless locked by policy, ignored paths, inline ``pa-ignore[RULE-ID]``);
-* :func:`describe` renders one finding as a single sanitised, redacted line.
+  rules, ignored paths, inline ``pa-ignore[RULE-ID]``; rules locked by an organisation
+  policy are never suppressed);
+* :func:`describe` renders one finding as a single sanitised, redacted line; configured
+  names (modules) inside it are quoted as data, and the message can be left out when it
+  quotes free text from a repository file (workshop boards and stories).
+
+Files larger than :data:`MAX_SCAN_CHARS` are never regex-scanned by a hook (defence
+against pathological backtracking; ``pa review`` still covers them).
 
 Examples:
     >>> allowlisted_path("config/.env.example"), allowlisted_path("src/app.py")
@@ -17,7 +23,7 @@ Examples:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from pragmatic_arch.core.config import Config
@@ -25,7 +31,7 @@ from pragmatic_arch.core.fs import rel_posix, snapshot_from_texts
 from pragmatic_arch.core.globs import match_any, match_path_or_parent, normalise
 from pragmatic_arch.core.model import Finding, Severity
 from pragmatic_arch.core.suppress import suppression_reason
-from pragmatic_arch.core.textutil import line_text, sanitize_line
+from pragmatic_arch.core.textutil import line_text, quote_name, sanitize_line
 from pragmatic_arch.hooks.io import HookEnv
 
 SECURITY = "pragmatic_arch.analyzers.security"
@@ -37,6 +43,9 @@ DEPLOYMENT = "pragmatic_arch.analyzers.deployment"
 DISCOVERY = "pragmatic_arch.lang.discovery"
 WORKSHOP = "pragmatic_arch.domain.workshop"
 JOURNEY = "pragmatic_arch.journey"
+
+MAX_SCAN_CHARS = 200 * 1024
+"""Hooks skip regex work on texts larger than this (fail-open; keeps hooks fast)."""
 
 FILE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "MultiEdit"})
 """Tools whose ``file_path`` the write hooks inspect."""
@@ -238,18 +247,55 @@ def shown(finding: Finding) -> bool:
     return finding.severity in SHOWN
 
 
-def describe(finding: Finding, *, max_len: int, label: str = "") -> str:
+def quote_names(text: str, names: Sequence[str]) -> str:
+    """Quote every whole-word occurrence of repository-controlled names in a text.
+
+    Analyzer messages interpolate names from ``.pragmatic-arch.json`` (modules); a hostile
+    configuration could name a module after an instruction, so each occurrence is
+    rendered with :func:`~pragmatic_arch.core.textutil.quote_name` (stripped, capped,
+    quoted).
+
+    Args:
+        text: Message text.
+        names: Names to quote (longest first wins on overlaps).
+
+    Returns:
+        The text with every name quoted.
+    """
+    usable = sorted({n for n in names if n.strip()}, key=len, reverse=True)
+    if not usable:
+        return text
+    alternatives = "|".join(re.escape(n) for n in usable)
+    pattern = re.compile(rf"(?<![\w-])(?:{alternatives})(?![\w-])")
+    return pattern.sub(lambda m: quote_name(m.group(0)), text)
+
+
+def describe(
+    finding: Finding,
+    *,
+    max_len: int,
+    label: str = "",
+    names: Sequence[str] = (),
+    with_message: bool = True,
+) -> str:
     """Render a finding as one safe line: severity, rule, line, message and fix.
 
     Args:
         finding: Finding.
         max_len: Maximum length.
         label: Extra position text such as ``edit 2`` (MultiEdit).
+        names: Repository-controlled names to quote as data (module names).
+        with_message: ``False`` drops the message (it quotes free text from a file).
 
     Returns:
         A control-free, redacted single line.
     """
     line = finding.location.line if finding.location else None
     where = (f" {label}" if label else "") + (f" L{line}" if line is not None else "")
-    raw = f"{finding.severity.value.upper()} {finding.rule_id}{where}: {finding.message}"
-    return sanitize_line(f"{raw} Fix: {finding.remedy}", max_len=max_len)
+    head = f"{finding.severity.value.upper()} {finding.rule_id}{where}"
+    raw = (
+        f"{head}: {finding.message} Fix: {finding.remedy}"
+        if with_message
+        else (f"{head} (see the file). Fix: {finding.remedy}")
+    )
+    return sanitize_line(quote_names(raw, names), max_len=max_len)

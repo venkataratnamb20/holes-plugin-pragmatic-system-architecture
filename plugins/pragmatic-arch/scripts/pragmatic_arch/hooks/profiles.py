@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from pragmatic_arch.adr.adl import STRICT_FILENAME_PATTERN
 from pragmatic_arch.core.config import (
     ADR_DIR_CANDIDATES,
     CONFIG_FILENAME,
@@ -48,6 +49,7 @@ from pragmatic_arch.core.config import (
     resolve_adr_dir,
 )
 from pragmatic_arch.core.errors import ConfigError
+from pragmatic_arch.core.fs import inside_root
 
 Profile = Literal["minimal", "standard", "strict"]
 Precision = Literal["H", "M", "L"]
@@ -379,8 +381,10 @@ def security_context(
     return SecurityContext(root, config, resolve(environ, config))
 
 
-ADR_FILE = re.compile(r"^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.(?:md|adoc|txt)$", re.IGNORECASE)
-"""Decision-log record names: ``NNNN-kebab-title.md`` (also ``.adoc``/``.txt``)."""
+ADR_FILE = re.compile(STRICT_FILENAME_PATTERN, re.IGNORECASE | re.ASCII)
+"""Decision-log record names: ``NNNN-kebab-title.md`` (also ``.adoc``/``.txt``), the
+linter's pattern (:data:`pragmatic_arch.adr.adl.STRICT_FILENAME_PATTERN`) with ASCII-only
+case folding, so Unicode digits or look-alike letters never count as a record."""
 
 
 @dataclass(frozen=True)
@@ -403,19 +407,24 @@ class AdrFile:
 def adr_files(root: Path, cfg: Config) -> tuple[AdrFile, ...]:
     """List decision-log records with one directory scan (no file is opened).
 
-    Titles come from file names, which the pattern restricts to ``[a-z0-9-]``, so they
-    are safe to show the model.
+    Titles come from file names, which the pattern restricts to ASCII ``[a-z0-9-]``;
+    callers still quote and cap them (:func:`~pragmatic_arch.core.textutil.quote_name`)
+    before showing them to the model.
 
     Args:
         root: Project root.
         cfg: Project configuration (``adr_dir`` or auto-detection).
 
     Returns:
-        Records sorted by number (empty when the directory is missing).
+        Records sorted by number (empty when the directory is missing or resolves
+        outside the project).
     """
     found: list[AdrFile] = []
+    directory = resolve_adr_dir(root, cfg)
+    if not inside_root(root, directory):
+        return ()
     try:
-        with os.scandir(resolve_adr_dir(root, cfg)) as entries:
+        with os.scandir(directory) as entries:
             for entry in entries:
                 match = ADR_FILE.match(entry.name)
                 if match and entry.is_file(follow_symlinks=False):

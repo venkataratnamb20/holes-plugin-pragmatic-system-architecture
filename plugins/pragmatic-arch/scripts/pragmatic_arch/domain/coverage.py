@@ -36,8 +36,10 @@ LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,6}[.)])\s+(.*)$")
 """Bulleted or numbered list item."""
 
 _PROCESS_TITLE = re.compile(r"^(?:kickoff\s+)?process(?:es|\s+list)\b", re.IGNORECASE)
+# ``(?<!\s)``: start at a whitespace run's first character (quadratic on long runs otherwise).
 _MARKER = re.compile(
-    r"\s*(?:[(\[]\s*(critical|normal)\s*[)\]]|[-:—]\s*(critical|normal))\s*$", re.IGNORECASE
+    r"(?<!\s)\s*(?:[(\[]\s*(critical|normal)\s*[)\]]|[-:—]\s*(critical|normal))\s*$",
+    re.IGNORECASE,
 )
 MENTIONED = "(mentioned in text)"
 """Pseudo-area recorded when a process is only mentioned in the text (no lanes/groups)."""

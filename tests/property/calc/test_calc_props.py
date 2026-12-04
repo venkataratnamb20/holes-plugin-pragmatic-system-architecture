@@ -20,7 +20,7 @@ from pragmatic_arch.calc.expr import (
     parse,
     to_text,
 )
-from pragmatic_arch.calc.sla import CONVENTIONS, allowed_downtime
+from pragmatic_arch.calc.sla import CONVENTIONS, OperatingWindow, allowed_downtime, downtime_budget
 
 PERCENT = st.floats(min_value=0, max_value=100, allow_nan=False, allow_infinity=False)
 CONVENTION = st.sampled_from(sorted(CONVENTIONS))
@@ -53,6 +53,33 @@ def test_downtime_is_monotonic_decreasing_in_availability(a: float, b: float, co
     for w, g in zip(worse.periods, better.periods, strict=True):
         assert w.downtime_seconds >= g.downtime_seconds
         assert 0 <= g.downtime_seconds <= g.period_seconds
+
+
+HOURS = st.floats(min_value=0.5, max_value=24, allow_nan=False, allow_infinity=False)
+DAYS = st.floats(min_value=0.5, max_value=7, allow_nan=False, allow_infinity=False)
+
+
+@given(PERCENT, CONVENTION, HOURS, DAYS)
+def test_window_scales_the_yearly_budget_by_its_share(
+    a: float, conv: str, hours: float, days: float
+) -> None:
+    window = OperatingWindow(hours, days)
+    assert 0 < window.share <= 1
+    full = allowed_downtime(a, conv).seconds("year")
+    scoped = allowed_downtime(a, conv, window=window).seconds("year")
+    assert scoped <= full + 1e-6
+    assert abs(scoped - full * window.share) <= 1e-6 * max(1.0, full)
+
+
+@given(HOURS.filter(lambda h: h < 24), DAYS, st.integers(0, 60), st.integers(0, 1_000))
+def test_deploying_outside_the_window_never_uses_more_budget(
+    hours: float, days: float, deploys: int, minutes: int
+) -> None:
+    window = OperatingWindow(hours, days)
+    inside = downtime_budget(99.9, deploys, minutes, window=window)
+    outside = downtime_budget(99.9, deploys, minutes, window=window, deploys_outside_window=True)
+    assert 0 <= outside.deploy_minutes <= inside.deploy_minutes
+    assert outside.allowed_minutes == inside.allowed_minutes
 
 
 @given(PERCENT, CONVENTION)

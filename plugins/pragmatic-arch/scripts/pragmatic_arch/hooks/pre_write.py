@@ -13,8 +13,11 @@ train people to switch the guard off.
 * ``off``: never deny.
 
 Allowlisted files and placeholder values, ``ignore_paths`` and inline
-``pa-ignore[RULE-ID]`` markers are respected. Runs in every project (security hooks are
-global) and fails open: inputs over :data:`MAX_SCAN_CHARS` are not scanned.
+``pa-ignore[RULE-ID]`` markers are respected -- except under an organisation policy,
+where the repository can suppress neither secret findings nor locked rules (its
+``ignore_paths``, ``disabled_rules`` and inline markers are not consulted for them, and
+the deny reason no longer advertises ``pa-ignore``). Runs in every project (security hooks
+are global) and fails open: inputs over :data:`MAX_SCAN_CHARS` are not scanned.
 """
 
 from __future__ import annotations
@@ -31,8 +34,8 @@ from pragmatic_arch.hooks.profiles import (
 )
 
 EVENT = "PreToolUse"
-MAX_SCAN_CHARS = 1_000_000
-"""New text larger than this is not scanned (fail-open, keeps the hook fast)."""
+MAX_SCAN_CHARS = fx.MAX_SCAN_CHARS
+"""New text larger than this (200 KiB) is not scanned (fail-open, keeps the hook fast)."""
 MAX_LISTED = 5
 """Findings listed in a deny reason; the rest are counted."""
 _LINE_CHARS = 300
@@ -93,21 +96,28 @@ def _blocking(
         ``(label, finding)`` pairs in fragment order.
     """
     mode = ctx.policy.security_block
+    governed = ctx.config.governed
     found: list[tuple[str, Finding]] = []
     for label, fragment in fragments:
         scanned = fx.call_findings(env, fx.SECURITY, "scan_text", rel, fragment, min_precision="H")
-        for finding in fx.unsuppressed(scanned, rel, fragment, ctx.config):
-            if _denies(finding, mode, env) and not fx.exempt_secret(env, finding, rel, fragment):
+        kept = frozenset(fx.unsuppressed(scanned, rel, fragment, ctx.config))
+        for finding in scanned:
+            # Under a policy, secrets are unsuppressible: the repository is untrusted.
+            enforced = finding in kept or (governed and fx.is_secret(env, finding))
+            denied = enforced and _denies(finding, mode, env)
+            if denied and not fx.exempt_secret(env, finding, rel, fragment):
                 found.append((label, finding))
     return found
 
 
-def deny_reason(rel: str, blocking: list[tuple[str, Finding]]) -> str:
+def deny_reason(rel: str, blocking: list[tuple[str, Finding]], *, governed: bool = False) -> str:
     """Write the deny message: what was found, the book remedy and how to suppress.
 
     Args:
         rel: Target path.
         blocking: Denying findings with their fragment labels (at least one).
+        governed: An organisation policy applies; the repository cannot suppress the
+            deny, so ``pa-ignore`` is not suggested.
 
     Returns:
         Redacted, length-capped reason text.
@@ -126,8 +136,11 @@ def deny_reason(rel: str, blocking: list[tuple[str, Finding]]) -> str:
         lines.append(f"(+{count - MAX_LISTED} more)")
     first = blocking[0][1].rule_id
     lines.append(
-        f"False positive? Add `pa-ignore[{first}]: <reason>` on that line or the line above; "
-        "the deny level is hooks.security_block in .pragmatic-arch.json."
+        "This deny is enforced by your organisation policy; load the value from the "
+        "environment or a secret manager instead."
+        if governed
+        else f"False positive? Add `pa-ignore[{first}]: <reason>` on that line or the line "
+        "above; the deny level is hooks.security_block in .pragmatic-arch.json."
     )
     return redact("\n".join(lines))[:_REASON_CHARS]
 
@@ -154,7 +167,10 @@ def handle(inp: HookInput, env: HookEnv) -> HookOutput | None:
     if not ctx.policy.security or ctx.policy.security_block == "off":
         return None
     rel = fx.relative_path(ctx.root, file_path)
-    if fx.ignored_path(rel, ctx.config):
+    governed = ctx.config.governed
+    if fx.ignored_path(rel, ctx.config) and not governed:
         return None
     blocking = _blocking(fragments, rel, ctx, env)
-    return PermissionDecision("deny", deny_reason(rel, blocking)) if blocking else None
+    if not blocking:
+        return None
+    return PermissionDecision("deny", deny_reason(rel, blocking, governed=governed))

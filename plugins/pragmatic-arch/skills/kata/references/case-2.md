@@ -73,13 +73,13 @@ Several months after launch:
   CDN delivery (plugin additions the grader may credit); slice the feature (short clips or
   one format first); ADR.
 
-**Must-hit hot spots**
-1. Is moderation synchronous, or can a comment be visible before the filter checks it?
-2. Are edited comments checked again?
-3. Can a user switch from one reaction kind to another, or only add/remove?
-4. What happens to a blocked user's earlier comments and reactions?
-5. Fan-out for accounts with millions of followers.
-6. Daily-active share behind the RPS figure.
+**Must-hit hot spots** (criterion in brackets; −2 there per miss)
+1. [Process model] Is moderation synchronous, or can a comment be visible before the filter checks it?
+2. [Process model] Are edited comments checked again?
+3. [Process model] Can a user switch from one reaction kind to another, or only add/remove?
+4. [Process model] What happens to a blocked user's earlier comments and reactions?
+5. [Deployment] Fan-out for accounts with millions of followers.
+6. [Numbers] Daily-active share behind the RPS figure.
 
 **Common mistakes**
 - A single small deployable "because monolith first" despite known huge numbers and many

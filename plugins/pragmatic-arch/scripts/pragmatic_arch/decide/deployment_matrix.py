@@ -149,7 +149,10 @@ class CatalogueItem:
         title: Short paraphrased name.
         scope: ``system``, ``module`` or ``system/module``.
         strong_when: When the item scores 2 (or passes), paraphrased.
-        source: ``book`` or ``plugin-default`` (for the item or its threshold).
+        source: Provenance of the item itself (``book`` or ``plugin-default``).
+        threshold_source: Provenance of an item-specific cut-off when it differs from the
+            item's (``None`` otherwise; the generic 0/1/2 rubric is always a plugin
+            default).
     """
 
     id: str
@@ -157,6 +160,7 @@ class CatalogueItem:
     scope: str
     strong_when: str
     source: Source = "book"
+    threshold_source: Source | None = None
 
 
 FACTORS: tuple[CatalogueItem, ...] = (
@@ -184,13 +188,18 @@ COUNTER_FORCES: tuple[CatalogueItem, ...] = (
     CatalogueItem("MM3", "A single team", "system", "one team of about 5 people"),
     CatalogueItem("MM4", "No distributed-systems experience", "system",
                   "fewer than half the team is OK on microservices and brokers",
-                  "plugin-default"),
+                  threshold_source="plugin-default"),
     CatalogueItem("MM5", "Full infrastructure responsibility", "system",
                   "no platform team, or no infrastructure yet"),
     CatalogueItem("MM6", "Short deadline", "system", "3 months or less", "plugin-default"),
     CatalogueItem("MM7", "Hard budget cap", "system", "a fixed spending limit"),
 )  # fmt: skip
-"""Matrix B: counter-forces toward a single unit (always listed in the output)."""
+"""Matrix B: counter-forces toward a single unit (always listed in the output).
+
+Provenance (book Step 4; digest 04b §10.1): MM1-MM5 and MM7 are the book's; MM4's
+"fewer than half the team" cut-off and the whole MM6 short-deadline force are plugin
+additions.
+"""
 
 GATES: tuple[CatalogueItem, ...] = (
     CatalogueItem("RG1", "Observability", "system", "central logs, metrics and traces"),
@@ -269,8 +278,10 @@ class ScoredItem:
         score: Effective score 0..2.
         evidence: Evidence text (prefixed with the module when it came from one).
         answered: Whether any answer covered the item.
-        source: Provenance of the item or its threshold.
+        source: Provenance of the item itself.
         modules: Modules scoring the item at 1 or more (module-scope factors only).
+        threshold_source: Provenance of an item-specific cut-off that differs from the
+            item's, else ``None``.
     """
 
     id: str
@@ -281,6 +292,7 @@ class ScoredItem:
     answered: bool
     source: Source
     modules: tuple[str, ...] = ()
+    threshold_source: Source | None = None
 
 
 @dataclass(frozen=True)
@@ -293,7 +305,9 @@ class GateResult:
         passed: Whether the gate passes (unanswered gates fail).
         evidence: Evidence text.
         answered: Whether the gate was answered.
-        source: Provenance of the gate or its threshold.
+        source: Provenance of the gate itself.
+        threshold_source: Provenance of a gate-specific cut-off that differs from the
+            gate's, else ``None``.
     """
 
     id: str
@@ -302,6 +316,7 @@ class GateResult:
     evidence: str
     answered: bool
     source: Source
+    threshold_source: Source | None = None
 
 
 @dataclass(frozen=True)
@@ -492,6 +507,7 @@ def _effective_factor(item: CatalogueItem, answers: DeploymentAnswers) -> Scored
         bool(contributions),
         item.source,
         tuple(scoring),
+        item.threshold_source,
     )
 
 
@@ -511,7 +527,14 @@ def _counter_force(item: CatalogueItem, answers: DeploymentAnswers) -> ScoredIte
         # Book Step 4: average numbers do not hold when operations are long and heavy.
         value, evidence = 0, "ignored: heavy-operation exception applies"
     return ScoredItem(
-        item.id, item.title, item.scope, value, evidence, given is not None, item.source
+        item.id,
+        item.title,
+        item.scope,
+        value,
+        evidence,
+        given is not None,
+        item.source,
+        threshold_source=item.threshold_source,
     )
 
 
@@ -527,7 +550,9 @@ def _gate(item: CatalogueItem, answers: DeploymentAnswers) -> GateResult:
     """
     given = answers.readiness.get(item.id)
     passed, evidence = (bool(given.value), given.evidence) if given else (False, "")
-    return GateResult(item.id, item.title, passed, evidence, given is not None, item.source)
+    return GateResult(
+        item.id, item.title, passed, evidence, given is not None, item.source, item.threshold_source
+    )
 
 
 def _partners(modules: Sequence[ModuleAnswer]) -> Mapping[str, tuple[str, ...]]:

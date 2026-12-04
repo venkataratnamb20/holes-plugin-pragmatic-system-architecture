@@ -112,7 +112,11 @@ def test_external_broker_across_units(context: Context) -> None:
     assert _where(idem) == [("services/inventory/src/consumer.ts", 5, Severity.MEDIUM)]
     cleanup = _rule(result, "MSG-OUTBOX-NO-CLEANUP")
     assert _where(cleanup) == [("db/0001.sql", 1, Severity.LOW)]
-    assert cleanup[0].message == "The inbox table processed_messages has no archive or cleanup job."
+    # No scheduled jobs in this repository: cleanup may run elsewhere, so low confidence.
+    assert cleanup[0].confidence == "low"
+    assert cleanup[0].message.startswith(
+        "The inbox table processed_messages has no archive or cleanup job in this repository"
+    )
     assert result.metrics == {
         "brokers": ["rabbitmq"],
         "outbox_present": False,

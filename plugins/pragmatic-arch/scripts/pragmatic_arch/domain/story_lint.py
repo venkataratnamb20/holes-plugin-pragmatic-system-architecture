@@ -79,7 +79,8 @@ _PROCESSES = re.compile(r"^(?:kickoff\s+)?process(?:es|\s+list)\b", re.IGNORECAS
 _ANNOTATION = re.compile(r"^(?:annotation|note)\s*(\d{1,6})?\s*:\s*(.+)$", re.IGNORECASE)
 _QUOTE = re.compile(r"^>\s*(.+)$")
 _META = re.compile(r"^(granularity|state)\s*:\s*(.+)$", re.IGNORECASE)
-_KIND_SUFFIX = re.compile(r"\s*\((?:person|group|system|role)\)\s*$", re.IGNORECASE)
+# ``(?<!\s)``: start at a whitespace run's first character (quadratic on long runs otherwise).
+_KIND_SUFFIX = re.compile(r"(?<!\s)\s*\((?:person|group|system|role)\)\s*$", re.IGNORECASE)
 _STEP = 2
 MAX_HINTS = 5
 """Boundary hints quoted in the ``DS-NO-GROUPS`` message."""

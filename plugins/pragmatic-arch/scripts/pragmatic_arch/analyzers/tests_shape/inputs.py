@@ -10,7 +10,9 @@
   in-memory SQLite/H2 is only called a fake when production runs something else.
 * :func:`deployable_units` is the module fallback (directories with a Dockerfile and a
   build manifest) when no module map is declared or discovered.
-* :func:`repo_age_years` dates the repository (legacy / greenfield heuristics).
+* :func:`repo_age_years` dates the repository (legacy / greenfield heuristics) and
+  :func:`bulk_import_subject` spots history that starts by importing existing code (a young
+  repository is then not new code).
 """
 
 from __future__ import annotations
@@ -428,3 +430,30 @@ def repo_age_years(git: GitRunner | None, now: datetime) -> float | None:
     if not stamps:
         return None
     return max(0.0, (now.timestamp() - min(stamps)) / SECONDS_PER_YEAR)
+
+
+_BULK_IMPORT = re.compile(
+    r"(?i)\b(?:import(?:ed|ing|s)?|migrat(?:e|ed|es|ing|ion)|legacy|port(?:ed|ing)\s+from"
+    r"|mov(?:e|ed|ing)\s+(?:from|over)|cop(?:y|ied)\s+from|code\s+drop)\b"
+)
+
+
+def bulk_import_subject(git: GitRunner | None) -> str | None:
+    """Name a root commit that brought existing code in at once ("Import X from the old server").
+
+    History that starts with such a commit makes a young repository look like new code
+    although the code is older (plugin heuristic: the root commit's subject).
+
+    Args:
+        git: Git runner, or ``None``.
+
+    Returns:
+        The stripped subject of the first matching root commit, or ``None``.
+    """
+    if git is None:
+        return None
+    try:
+        out = git(["log", "--max-parents=0", "--format=%s", "HEAD"])
+    except GitError:
+        return None
+    return next((line.strip() for line in out.splitlines() if _BULK_IMPORT.search(line)), None)

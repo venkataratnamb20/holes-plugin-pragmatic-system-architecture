@@ -291,7 +291,10 @@ def build_parser(
     parser = argparse.ArgumentParser(
         prog="pa.py",
         description=_DESCRIPTION,
-        epilog="Exit codes: 0 ok, 1 findings at/above --fail-on or lint failure, 2 usage/config.",
+        epilog=(
+            "Exit codes: 0 ok, 1 findings at/above --fail-on or lint failure, 2 usage/config, "
+            "3 incomplete review (scan/review --fail-on: an analyzer crashed or failed to load)."
+        ),
     )
     parser.add_argument("--format", choices=FORMATS, default=None, help=FORMAT_HELP)
     parser.add_argument("--now", default=None, help=argparse.SUPPRESS)

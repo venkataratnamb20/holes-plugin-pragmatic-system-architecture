@@ -1,0 +1,144 @@
+{
+  "docs_dir": "docs/architecture",
+  "modules": [
+    {
+      "name": "accounts",
+      "paths": [
+        "src/yardlink/modules/accounts/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [],
+      "complexity": "crud"
+    },
+    {
+      "name": "fleet-catalogue",
+      "paths": [
+        "src/yardlink/modules/fleet_catalogue/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [],
+      "complexity": "crud"
+    },
+    {
+      "name": "payments",
+      "paths": [
+        "src/yardlink/modules/payments/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [],
+      "complexity": "crud"
+    },
+    {
+      "name": "telematics",
+      "paths": [
+        "src/yardlink/modules/telematics/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [
+        "fleet-catalogue"
+      ],
+      "complexity": "complicated"
+    },
+    {
+      "name": "booking",
+      "paths": [
+        "src/yardlink/modules/booking/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [
+        "accounts",
+        "fleet-catalogue",
+        "telematics",
+        "payments"
+      ],
+      "complexity": "complicated"
+    },
+    {
+      "name": "delivery",
+      "paths": [
+        "src/yardlink/modules/delivery/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [
+        "booking"
+      ],
+      "complexity": "complicated"
+    },
+    {
+      "name": "inspection",
+      "paths": [
+        "src/yardlink/modules/inspection/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [
+        "booking",
+        "delivery",
+        "telematics"
+      ],
+      "complexity": "complicated"
+    },
+    {
+      "name": "billing",
+      "paths": [
+        "src/yardlink/modules/billing/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [
+        "accounts",
+        "payments",
+        "booking",
+        "delivery",
+        "inspection"
+      ],
+      "complexity": "complicated"
+    },
+    {
+      "name": "notifications",
+      "paths": [
+        "src/yardlink/modules/notifications/**"
+      ],
+      "public": [
+        "__init__.py",
+        "api.py",
+        "contracts/**"
+      ],
+      "allowed_deps": [
+        "booking",
+        "delivery"
+      ],
+      "complexity": "crud"
+    }
+  ]
+}

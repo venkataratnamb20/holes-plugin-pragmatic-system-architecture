@@ -145,6 +145,61 @@ def test_sla_budget() -> None:
     assert result["convention"] == "book"
 
 
+def test_sla_downtime_and_budget_with_an_operating_window() -> None:
+    window = ("--hours-per-day", "14", "--days-per-week", "6")
+    status, out, _ = run("sla", "downtime", "--availability", "99.9", *window)
+    assert status == 0
+    assert "14 h a day, 6 days a week (50% of the calendar)" in out
+    assert "4h 22m 48s" in out  # half of the 24/7 year's 8h 45m 36s
+    assert "Operating day" in out
+    data = run_json("sla", "downtime", "--availability", "99.9", "--hours-per-day", "10")
+    result = data["result"]
+    assert isinstance(result, dict)
+    assert result["window"] == {"hours_per_day": 10.0, "days_per_week": 7.0}
+    budget = (
+        *("sla", "budget", "--availability", "99.9", "--deploys-per-month", "20"),
+        *("--downtime-per-deploy-min", "5", *window),
+    )
+    status, out, _ = run(*budget)
+    assert status == 0
+    assert "exceeds" in out
+    status, out, _ = run(*budget, "--deploys-outside-window")
+    assert status == 0
+    assert "outside the operating window" in out
+    assert "fits" in out
+    data = run_json(*budget, "--deploys-outside-window")
+    result = data["result"]
+    assert isinstance(result, dict)
+    assert (result["deploy_minutes"], result["deploys_outside_window"]) == (0, True)
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (("sla", "downtime", "--availability", "99.9", "--hours-per-day", "25"), "hours-per-day"),
+        (("sla", "downtime", "--availability", "99.9", "--days-per-week", "0"), "days-per-week"),
+        (
+            ("sla", "budget", "--availability", "99.9", "--deploys-per-month", "2",
+             "--downtime-per-deploy-min", "5", "--deploys-outside-window"),
+            "outside the operating window",
+        ),
+    ],
+)  # fmt: skip
+def test_sla_operating_window_usage_errors_exit_2(argv: tuple[str, ...], message: str) -> None:
+    status, out, err = run(*argv)
+    assert (status, out) == (2, "")
+    assert message in err
+
+
+def test_sla_help_documents_the_operating_window() -> None:
+    for name in ("downtime", "budget"):
+        status, out, _ = run("sla", name, "--help")
+        assert status == 0
+        assert "--hours-per-day" in out
+        assert "--days-per-week" in out
+    assert "--deploys-outside-window" in run("sla", "budget", "--help")[1]
+
+
 def test_sla_downtime_cost_per_hour_and_per_minute() -> None:
     status, out, _ = run(
         "sla", "downtime-cost", "--availability", "99.9", "99.99", "--revenue-per-hour", "600000"

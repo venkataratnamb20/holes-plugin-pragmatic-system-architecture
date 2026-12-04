@@ -41,6 +41,7 @@ from pragmatic_arch.calc.sla import (
     CompositeResult,
     DowntimeCostTable,
     DowntimeTable,
+    OperatingWindow,
 )
 
 _AVAILABILITY_PLACES = 7
@@ -69,6 +70,18 @@ def _convention_fact(name: str) -> Fact:
     """
     info = CONVENTIONS[name]
     return Fact("Convention", f"{name} — {info.description}", info.source)
+
+
+def _window_facts(window: OperatingWindow | None) -> tuple[Fact, ...]:
+    """Describe the operating window the SLA applies to, if any.
+
+    Args:
+        window: Operating window (``None`` = 24/7).
+
+    Returns:
+        One plugin-default fact, or none.
+    """
+    return () if window is None else (Fact("Operating window", window.describe(), PLUGIN),)
 
 
 # --- SLA ------------------------------------------------------------------------------
@@ -102,6 +115,7 @@ def downtime_sheet(table: DowntimeTable) -> Sheet:
     facts = (
         _convention_fact(table.convention),
         Fact("Year length", f"{fmt_num(table.year_days, 4)} days"),
+        *_window_facts(table.window),
     )
     return Sheet(
         title="Allowed downtime",
@@ -181,16 +195,27 @@ def budget_sheet(result: BudgetResult) -> Sheet:
     Returns:
         Worksheet.
     """
+    deploys = (
+        f"{fmt_num(result.deploys_per_month)} {TIMES} {fmt_num(result.downtime_per_deploy_min)} min"
+    )
+    if result.deploys_outside_window and result.window is not None:
+        deploys += (
+            f" outside the operating window (nightly gap {fmt_num(result.window.gap_minutes)} "
+            f"min) = {fmt_num(result.deploy_minutes)} min counted"
+        )
+    else:
+        deploys += f" = {fmt_num(result.deploy_minutes)} min"
     facts = [
         Fact("Availability", _avail(result.availability_pct)),
         _convention_fact(result.convention),
-        Fact("Month length", fmt_duration(result.month_seconds) + " (year / 12)", PLUGIN),
-        Fact("Allowed downtime per month", f"{fmt_num(result.allowed_minutes)} min"),
+        *_window_facts(result.window),
         Fact(
-            "Deployments",
-            f"{fmt_num(result.deploys_per_month)} {TIMES} "
-            f"{fmt_num(result.downtime_per_deploy_min)} min = {fmt_num(result.deploy_minutes)} min",
+            "Month length" if result.window is None else "Operating time per month",
+            fmt_duration(result.month_seconds) + " (year / 12)",
+            PLUGIN,
         ),
+        Fact("Allowed downtime per month", f"{fmt_num(result.allowed_minutes)} min"),
+        Fact("Deployments", deploys),
     ]
     if result.offline_migrations_per_year:
         facts.append(
@@ -203,7 +228,7 @@ def budget_sheet(result: BudgetResult) -> Sheet:
         )
     share = "n/a" if result.used_share_pct is None else fmt_pct(result.used_share_pct)
     fits = (
-        "unlimited (zero-downtime deployments)"
+        "unlimited (deployments use none of the budget)"
         if result.max_deploys_per_month is None
         else str(result.max_deploys_per_month)
     )

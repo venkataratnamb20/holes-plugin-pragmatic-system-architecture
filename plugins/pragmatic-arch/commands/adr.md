@@ -23,7 +23,7 @@ deserves a record, immutability, superseding).
 No decision log yet? Ask, then run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr init` first.
 
 ## Filling a record (new / supersede)
-- Source the content from this conversation and the §D blocks under `docs/architecture/`:
+- Source the content from this conversation and the `pragmatic-arch` blocks under `docs/architecture/`:
   `drivers` ids for the drivers it serves, numbers from `environment`, verdicts from
   `deployment` and `release`, the latest `stage`. Ask only for what is missing.
 - Sections: problem, decision, consequences with pros AND cons, considered alternatives (with

@@ -43,6 +43,10 @@ def test_deployment_markdown_with_modules_and_provenance() -> None:
     assert "- Docs problem: docs/architecture/x.md:1" in text
     assert "## Missing answers" not in text
     assert "| RG1 | Observability | yes |" in text
+    assert "| No distributed-systems experience | system | 0 (unanswered) |  | book; " in text
+    assert "book; threshold plugin default |" in text
+    assert "| MM6 | Short deadline | system | 0 (unanswered) |  | plugin default |" in text
+    assert "| MM7 | Hard budget cap | system | 0 (unanswered) |  | book |" in text
 
 
 def test_deployment_markdown_without_inputs() -> None:
@@ -83,6 +87,26 @@ def test_release_markdown_budget_variants() -> None:
     none = release_markdown(rr.evaluate({}, downtime=_fallback))
     assert "_No SLA given: budget not checked._" in none
     assert "Caution:" not in none
+
+
+def test_release_markdown_shows_the_operating_window() -> None:
+    answers = {
+        "sla": 99.9,
+        "operating_window": {"hours_per_day": 14, "days_per_week": 6},
+        "deploys_per_month": 20,
+        "downtime_per_deploy_min": 5,
+    }
+    inside = release_markdown(rr.evaluate(answers, downtime=_fallback))
+    assert "inside its operating window of 14 h a day, 6 days a week" in inside
+    assert "Downtime outside the window does not count _(plugin default)_." in inside
+    assert "does NOT fit" in inside
+    outside = release_markdown(
+        rr.evaluate({**answers, "deploy_outside_window": True}, downtime=_fallback)
+    )
+    assert "Basic deploys run outside the operating window" in outside
+    assert "(fits)" in outside
+    plain = release_markdown(rr.evaluate({"sla": 99.9}, downtime=_fallback))
+    assert "operating window" not in plain
 
 
 def test_release_markdown_shows_cautions() -> None:

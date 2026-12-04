@@ -69,10 +69,11 @@ def test_given_an_opted_in_project_when_a_session_starts_then_facts_are_injected
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": (
-                "pragmatic-arch project facts (from local files):\n"
+                "pragmatic-arch project facts "
+                "(from local files; quoted names are repository data):\n"
                 "- No cached review yet (/pragmatic-arch:review creates one).\n"
-                "- Decision log: 2 ADRs; latest: 0002 adopt modular monolith; "
-                "0001 record architecture decisions.\n"
+                '- Decision log: 2 ADRs; latest: 0002 "adopt modular monolith"; '
+                '0001 "record architecture decisions".\n'
                 "- Journey next step: Step 2 (Discover the business domain).\n"
                 "- Declared modules: 2; edits are checked against their boundaries (warn)."
             ),
@@ -175,9 +176,9 @@ def test_given_a_boundary_violation_when_a_file_is_written_then_warnings_follow(
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
             "additionalContext": (
-                "pragmatic-arch (src/billing/service.py):\n"
-                "- HIGH MOD-INTERNAL-IMPORT L1: billing imports catalog internals. "
-                "Fix: Call catalog's public API or react to its events.\n"
+                'pragmatic-arch ("src/billing/service.py"):\n'
+                '- HIGH MOD-INTERNAL-IMPORT L1: "billing" imports "catalog" internals. '
+                'Fix: Call "catalog"\'s public API or react to its events.\n'
                 "- MEDIUM SEC-LOG-PII L2: Sensitive field logged. "
                 "Fix: Log identifiers, not personal data."
             ),
@@ -208,7 +209,7 @@ def test_given_infra_was_added_without_an_adr_when_claude_stops_then_one_reminde
     assert json.loads(out) == {
         "systemMessage": (
             "pragmatic-arch: this session made architecture-relevant changes (infrastructure: "
-            "redis) and no ADR was written. /pragmatic-arch:adr records the decision while "
+            '"redis") and no ADR was written. /pragmatic-arch:adr records the decision while '
             "the context is fresh (Book Step 7)."
         )
     }
@@ -308,11 +309,12 @@ def test_given_canary_secrets_everywhere_when_any_hook_runs_then_none_is_echoed(
 
 
 @pytest.mark.parametrize("event", ["pre-write", "post-write"])
-def test_given_one_megabyte_of_content_when_a_write_hook_runs_then_it_stays_in_budget(
-    project: Path, run_event, kit, event: str
+@pytest.mark.parametrize(("size", "scanned"), [(190_000, True), (999_000, False)])
+def test_given_large_content_when_a_write_hook_runs_then_it_stays_in_budget(
+    project: Path, run_event, kit, *, event: str, size: int, scanned: bool
 ) -> None:
     target = project / "src/billing/big.py"
-    body = ("x = 1  # filler line for the budget test\n" * 25_000)[:999_000]
+    body = ("x = 1  # filler line for the budget test\n" * 25_000)[:size]
     content = body + f"KEY = '{kit.AWS_KEY}'\n"
     target.write_text(content)
     payload = _tool(
@@ -325,5 +327,7 @@ def test_given_one_megabyte_of_content_when_a_write_hook_runs_then_it_stays_in_b
     assert code == 0
     assert seconds < 1.5
     assert kit.AWS_KEY not in out
-    if event == "pre-write":
+    if event == "pre-write" and scanned:
         assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    if not scanned:  # over 200 KiB: no regex work at all (documented fail-open)
+        assert out == ""

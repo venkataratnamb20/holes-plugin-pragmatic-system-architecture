@@ -86,7 +86,11 @@ META_KEYS: frozenset[str] = frozenset({"date", "status", "supersedes", "supersed
 _ALIAS_TO_KEY: Mapping[str, str] = MappingProxyType(
     {alias: key for key, aliases in SECTION_ALIASES.items() for alias in aliases}
 )
-_STRICT_FILENAME = re.compile(r"^[0-9]{4,15}-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:md|adoc|txt)$")
+RECORD_NUMBER = "[0-9]{4,15}"
+"""ASCII record number of a canonical file name (shared with the hooks)."""
+STRICT_FILENAME_PATTERN = rf"^({RECORD_NUMBER})-([a-z0-9]+(?:-[a-z0-9]+)*)\.(?:md|adoc|txt)$"
+"""Canonical record file name ``NNNN-kebab-title.md``: number and slug are groups 1 and 2."""
+_STRICT_FILENAME = re.compile(STRICT_FILENAME_PATTERN)
 _NUMBERED_STEM = re.compile(r"^([0-9]{1,15})(?:[-_ .]+(.*))?$", re.DOTALL)
 _MD_ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$")
 _ADOC_ATX = re.compile(r"^(={1,6})[ \t]+(\S.*?)[ \t]*$")

@@ -9,7 +9,6 @@ import re
 import shlex
 from collections.abc import Iterator, Mapping
 
-import pytest
 from pa_plugin_helpers import PLUGIN
 
 from pragmatic_arch.cli import HOOK_MODULE, build_parser
@@ -82,10 +81,11 @@ def test_matchers() -> None:
     assert [g["matcher"] for g in post] == ["Write|Edit|MultiEdit"]
 
 
-@pytest.mark.parametrize("prefix", ["git add", "curl", "wget", "terraform", "pip"])
-def test_pre_bash_only_starts_python_for_guarded_commands(prefix: str) -> None:
+def test_pre_bash_sees_every_bash_command() -> None:
+    # `if` filters only match command prefixes, so `cd x && git add .env`, `sudo git add`,
+    # `bash -c ...` or `python -m pip` slipped past them; the guard pre-filters instead.
     bash = [g for g in HOOKS["hooks"]["PreToolUse"] if g.get("matcher") == "Bash"]
     assert len(bash) == 1
-    filters = {h.get("if") for h in bash[0]["hooks"]}
-    assert f"Bash({prefix} *)" in filters
-    assert None not in filters, "every pre-bash handler needs an if filter"
+    (handler,) = bash[0]["hooks"]
+    assert "if" not in handler
+    assert handler["command"].endswith("hook pre-bash")

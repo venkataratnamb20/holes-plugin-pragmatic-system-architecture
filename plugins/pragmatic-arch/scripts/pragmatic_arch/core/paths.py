@@ -8,8 +8,9 @@ into the model's context (R4 enterprise review). Layout::
     <plugin home>/state/<session>.jsonl
     <plugin home>/policy.json            (optional organisation policy)
 
-``<plugin home>`` is ``$PRAGMATIC_ARCH_HOME`` when set, else the per-user data directory
-of the operating system:
+``<plugin home>`` is ``$PRAGMATIC_ARCH_HOME`` when set to an absolute path (a relative
+value would name a different directory for every working directory, so it is ignored),
+else the per-user data directory of the operating system:
 
 * Linux and other POSIX systems: ``$XDG_DATA_HOME/pragmatic-arch`` (only when absolute,
   as the XDG spec requires), else ``~/.local/share/pragmatic-arch``;
@@ -36,7 +37,9 @@ Examples:
 from __future__ import annotations
 
 import hashlib
+import ntpath
 import os
+import posixpath
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
@@ -50,6 +53,11 @@ CACHE_FILENAME = "last-review.json"
 POLICY_FILENAME = "policy.json"
 _KEY_LENGTH = 16
 _PRIVATE = 0o700
+_PRIVATE_FILE = 0o600
+
+
+class SymlinkRefusedError(OSError):
+    """The destination is a symlink; replacing it would hide what the user committed."""
 
 
 def _home(env: Mapping[str, str]) -> Path:
@@ -122,8 +130,8 @@ def plugin_home(env: Mapping[str, str], *, platform: str | None = None) -> Path:
     """Locate the plugin home: one directory for hooks and commands alike.
 
     Args:
-        env: Environment mapping (``PRAGMATIC_ARCH_HOME`` wins; ``CLAUDE_PLUGIN_DATA`` is
-            deliberately ignored, see the module docstring).
+        env: Environment mapping (an absolute ``PRAGMATIC_ARCH_HOME`` wins; a relative one
+            and ``CLAUDE_PLUGIN_DATA`` are deliberately ignored, see the module docstring).
         platform: ``sys.platform``-style name (defaults to the running platform).
 
     Returns:
@@ -133,10 +141,10 @@ def plugin_home(env: Mapping[str, str], *, platform: str | None = None) -> Path:
         >>> plugin_home({"LOCALAPPDATA": "C:/L"}, platform="win32").as_posix()
         'C:/L/pragmatic-arch'
     """
-    explicit = env.get(HOME_ENV)
-    if explicit:
-        return Path(explicit)
     system = sys.platform if platform is None else platform
+    explicit = env.get(HOME_ENV)
+    if explicit and (ntpath if system == "win32" else posixpath).isabs(explicit):
+        return Path(explicit)
     return _PLATFORM_BASES.get(system, _xdg_base)(env) / APP_DIR
 
 
@@ -225,24 +233,33 @@ def ensure_private_dir(path: Path) -> Path:
     return path
 
 
-def atomic_write_text(path: Path, text: str) -> Path:
-    r"""Write UTF-8 text with ``\n`` line endings atomically (temp file + ``os.replace``).
-
-    Readers never observe a half-written file, which matters because hooks and reviews
-    may run concurrently.
-
-    Args:
-        path: Destination file; its parent directory is created when missing.
-        text: Content.
+def shared_file_mode() -> int:
+    """Return the mode a normally created file gets (``0o666`` minus the umask).
 
     Returns:
-        The destination path.
+        Permission bits, e.g. ``0o644`` under the usual ``022`` umask.
+    """
+    current = os.umask(0o022)
+    os.umask(current)
+    return 0o666 & ~current
+
+
+def _temp_copy(path: Path, text: str, *, private: bool) -> Path:
+    r"""Write text to a temporary sibling of ``path`` with the final permissions.
+
+    Args:
+        path: Final destination (its parent is created when missing).
+        text: Content (UTF-8, ``\n`` line endings).
+        private: ``0600`` (plugin state) instead of the umask-based shared mode.
+
+    Returns:
+        The temporary file.
 
     Raises:
-        OSError: When the file cannot be written.
+        OSError: When it cannot be written (nothing is left behind).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed before os.replace
+    handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed before it is returned
         "w",
         encoding="utf-8",
         newline="\n",
@@ -251,11 +268,95 @@ def atomic_write_text(path: Path, text: str) -> Path:
         suffix=".tmp",
         delete=False,
     )
+    temp = Path(handle.name)
     try:
         with handle:
             handle.write(text)
-        Path(handle.name).replace(path)
+        temp.chmod(_PRIVATE_FILE if private else shared_file_mode())
     except BaseException:
-        Path(handle.name).unlink(missing_ok=True)
+        temp.unlink(missing_ok=True)
+        raise
+    return temp
+
+
+def atomic_write_text(
+    path: Path, text: str, *, private: bool = False, refuse_symlink: bool = False
+) -> Path:
+    r"""Write UTF-8 text with ``\n`` line endings atomically (temp file + ``os.replace``).
+
+    Readers never observe a half-written file, which matters because hooks and reviews
+    may run concurrently. Files meant for the user (reports, ADRs, baselines) get the
+    umask-based mode like any editor would create; plugin state is ``0600``.
+
+    Args:
+        path: Destination file; its parent directory is created when missing.
+        text: Content.
+        private: Make the file readable by the current user only.
+        refuse_symlink: Refuse to replace a destination that is a symlink.
+
+    Returns:
+        The destination path.
+
+    Raises:
+        SymlinkRefusedError: When ``refuse_symlink`` and the destination is a symlink.
+        OSError: When the file cannot be written.
+    """
+    if refuse_symlink and path.is_symlink():
+        raise SymlinkRefusedError(f"{path.name} is a symlink; refusing to replace it")
+    temp = _temp_copy(path, text, private=private)
+    try:
+        temp.replace(path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
         raise
     return path
+
+
+def create_new_text(path: Path, text: str, *, private: bool = False) -> Path:
+    """Create a file that must not exist yet, atomically and without races.
+
+    The content goes to a temporary file first and is then hard-linked into place:
+    ``os.link`` fails when the destination exists -- even as a dangling symlink planted
+    to redirect the write -- so a concurrent creator is never overwritten. File systems
+    without hard links fall back to an exclusive ``O_CREAT | O_EXCL`` create.
+
+    Args:
+        path: Destination (its parent is created when missing).
+        text: Content.
+        private: Make the file readable by the current user only.
+
+    Returns:
+        The destination path.
+
+    Raises:
+        FileExistsError: When ``path`` already exists (in any form).
+        OSError: When the file cannot be written.
+    """
+    temp = _temp_copy(path, text, private=private)
+    try:
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            raise
+        except OSError:  # no hard links here (FAT, some network shares)
+            _exclusive_copy(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return path
+
+
+def _exclusive_copy(source: Path, path: Path) -> None:
+    """Copy a file to a destination that must not exist (``O_EXCL``, never a symlink).
+
+    Args:
+        source: File to copy.
+        path: Destination.
+
+    Raises:
+        FileExistsError: When the destination exists.
+        OSError: When it cannot be written.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, source.stat().st_mode & 0o777)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(source.read_bytes())

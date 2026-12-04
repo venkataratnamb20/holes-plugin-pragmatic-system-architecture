@@ -12,6 +12,12 @@ Year conventions (``--convention``):
   check numbers against the book.
 * ``365.2425`` — the Gregorian average year used by common uptime calculators.
 
+Operating window (plugin addition, ``--hours-per-day`` / ``--days-per-week``): an SLA
+scoped to business hours counts downtime only inside the window, so every period is
+scaled to its operating time (the book's Step 3 "active window" applied to the SLA).
+Deploys scheduled outside the window use none of the budget (book Step 5: an off-hours
+window makes basic deployment acceptable); only an overrun past the nightly gap counts.
+
 Examples:
     >>> allowed_downtime(99.9).periods[0].human
     '8h 45m 36s'
@@ -36,7 +42,9 @@ from pragmatic_arch.calc.common import (
     Note,
     exact,
     fmt_duration,
+    fmt_num,
     non_negative,
+    positive,
     within,
 )
 from pragmatic_arch.calc.expr import (
@@ -89,6 +97,78 @@ CONVENTIONS: Mapping[str, Convention] = MappingProxyType(
 
 
 @dataclass(frozen=True)
+class OperatingWindow:
+    """The hours an SLA applies to (Value Object); 24 x 7 is the whole calendar.
+
+    Attributes:
+        hours_per_day: Operating hours per operating day, ``0 < h <= 24``.
+        days_per_week: Operating days per week, ``0 < d <= 7``.
+
+    Examples:
+        >>> OperatingWindow(14, 6).share
+        0.5
+    """
+
+    hours_per_day: float = 24.0
+    days_per_week: float = 7.0
+
+    @property
+    def fraction(self) -> Fraction:
+        """Exact share of the calendar inside the window."""
+        return exact(self.hours_per_day) / 24 * exact(self.days_per_week) / 7
+
+    @property
+    def share(self) -> float:
+        """Share of the calendar inside the window (0-1)."""
+        return float(self.fraction)
+
+    @property
+    def gap_minutes(self) -> float:
+        """Shortest regular gap outside the window: the night between operating days.
+
+        With 24-hour days the gap is the free days of the week instead.
+        """
+        if self.hours_per_day < 24:
+            return (24 - self.hours_per_day) * 60
+        return (7 - self.days_per_week) * 1440
+
+    def describe(self) -> str:
+        """Describe the window for a worksheet.
+
+        Returns:
+            E.g. ``"14 h a day, 6 days a week (50% of the calendar)"``.
+        """
+        return (
+            f"{fmt_num(self.hours_per_day)} h a day, {fmt_num(self.days_per_week)} days a "
+            f"week ({fmt_num(self.share * 100)}% of the calendar)"
+        )
+
+
+def operating_window(
+    hours_per_day: float | None = None, days_per_week: float | None = None
+) -> OperatingWindow | None:
+    """Build and validate an operating window from optional CLI values.
+
+    Args:
+        hours_per_day: Operating hours per day (default 24 when only days are given).
+        days_per_week: Operating days per week (default 7 when only hours are given).
+
+    Returns:
+        The window, or ``None`` when neither value is given (24/7).
+
+    Raises:
+        CalcInputError: For values outside ``(0, 24]`` hours or ``(0, 7]`` days.
+    """
+    if hours_per_day is None and days_per_week is None:
+        return None
+    hours = 24.0 if hours_per_day is None else hours_per_day
+    days = 7.0 if days_per_week is None else days_per_week
+    within("hours-per-day", positive("hours-per-day", hours), 0.0, 24.0)
+    within("days-per-week", positive("days-per-week", days), 0.0, 7.0)
+    return OperatingWindow(float(hours), float(days))
+
+
+@dataclass(frozen=True)
 class Period:
     """A reporting period.
 
@@ -134,6 +214,7 @@ class Downtime:
         convention: Convention name.
         year_days: Days in the convention's year.
         periods: One entry per period (year, month avg, month 30 d, week, day).
+        window: Operating window the SLA applies to (``None`` = 24/7).
     """
 
     availability_pct: float
@@ -141,6 +222,7 @@ class Downtime:
     convention: str
     year_days: float
     periods: tuple[PeriodDowntime, ...]
+    window: OperatingWindow | None = None
 
     def seconds(self, period: str) -> float:
         """Return the allowed downtime of one period.
@@ -171,6 +253,7 @@ class DowntimeTable:
         year_days: Days in the year.
         rows: One :class:`Downtime` per availability, in input order.
         notes: Provenance-tagged explanations.
+        window: Operating window the SLA applies to (``None`` = 24/7).
     """
 
     convention: str
@@ -179,6 +262,7 @@ class DowntimeTable:
     year_days: float
     rows: tuple[Downtime, ...]
     notes: tuple[Note, ...]
+    window: OperatingWindow | None = None
 
 
 @dataclass(frozen=True)
@@ -234,6 +318,10 @@ class BudgetResult:
             deployments cause no downtime).
         verdict: ``fits``, ``tight`` or ``exceeds``.
         notes: Provenance-tagged explanations.
+        window: Operating window the SLA applies to (``None`` = 24/7).
+        deploys_outside_window: Deployments are scheduled outside the window.
+        counted_minutes_per_deploy: Downtime of one deployment that counts against the
+            budget (the overrun past the nightly gap when deploying outside the window).
     """
 
     availability_pct: float
@@ -252,6 +340,9 @@ class BudgetResult:
     max_deploys_per_month: int | None
     verdict: str
     notes: tuple[Note, ...]
+    window: OperatingWindow | None = None
+    deploys_outside_window: bool = False
+    counted_minutes_per_deploy: float | None = None
 
 
 @dataclass(frozen=True)
@@ -313,11 +404,15 @@ def _convention(name: str) -> Convention:
         ) from None
 
 
-def periods(convention: str = DEFAULT_CONVENTION) -> tuple[Period, ...]:
-    """Return the reporting periods for a convention.
+def periods(
+    convention: str = DEFAULT_CONVENTION, window: OperatingWindow | None = None
+) -> tuple[Period, ...]:
+    """Return the reporting periods for a convention, as operating time in a window.
 
     Args:
         convention: Convention name.
+        window: Operating window (``None`` = 24/7); each period then holds only its
+            operating seconds, and the day becomes one operating day.
 
     Returns:
         Year, average month (year / 12), 30-day month, week and day.
@@ -325,13 +420,15 @@ def periods(convention: str = DEFAULT_CONVENTION) -> tuple[Period, ...]:
     Raises:
         CalcInputError: For an unknown convention.
     """
-    year = _convention(convention).year_days * DAY_SECONDS
+    share = Fraction(1) if window is None else window.fraction
+    year = float(exact(_convention(convention).year_days) * DAY_SECONDS * share)
+    day = DAY_SECONDS if window is None else float(exact(window.hours_per_day) * 3600)
     return (
         Period("year", "Year", year),
         Period("month_avg", "Month (avg)", year / 12),
-        Period("month_30d", "Month (30 d)", 30.0 * DAY_SECONDS),
-        Period("week", "Week", 7.0 * DAY_SECONDS),
-        Period("day", "Day", float(DAY_SECONDS)),
+        Period("month_30d", "Month (30 d)", float(30 * DAY_SECONDS * share)),
+        Period("week", "Week", float(7 * DAY_SECONDS * share)),
+        Period("day", "Day" if window is None else "Operating day", float(day)),
     )
 
 
@@ -351,22 +448,28 @@ def _unavailability(availability_pct: float) -> Fraction:
     return (100 - exact(availability_pct)) / 100
 
 
-def allowed_downtime(availability_pct: float, convention: str = DEFAULT_CONVENTION) -> Downtime:
+def allowed_downtime(
+    availability_pct: float,
+    convention: str = DEFAULT_CONVENTION,
+    *,
+    window: OperatingWindow | None = None,
+) -> Downtime:
     """Compute the downtime an availability allows per year, month, week and day (F1).
 
     Args:
         availability_pct: Availability in percent, ``0``-``100``.
         convention: Year convention.
+        window: Operating window the SLA applies to (``None`` = 24/7).
 
     Returns:
-        Allowed downtime per period.
+        Allowed downtime per period (operating time only, inside a window).
 
     Raises:
         CalcInputError: For an out-of-range availability or unknown convention.
     """
     down = _unavailability(availability_pct)
     rows = []
-    for period in periods(convention):
+    for period in periods(convention, window):
         seconds = float(down * exact(period.seconds))
         rows.append(
             PeriodDowntime(
@@ -384,6 +487,27 @@ def allowed_downtime(availability_pct: float, convention: str = DEFAULT_CONVENTI
         convention,
         CONVENTIONS[convention].year_days,
         tuple(rows),
+        window,
+    )
+
+
+def _window_notes(window: OperatingWindow | None) -> tuple[Note, ...]:
+    """Explain an operating window, if any.
+
+    Args:
+        window: Operating window.
+
+    Returns:
+        One note, or none for 24/7.
+    """
+    if window is None:
+        return ()
+    return (
+        Note(
+            PLUGIN,
+            f"SLA scoped to an operating window of {window.describe()}: only downtime "
+            "inside the window counts, so each period holds its operating time only.",
+        ),
     )
 
 
@@ -421,13 +545,17 @@ def _convention_notes(convention: str) -> tuple[Note, ...]:
 
 
 def downtime_table(
-    availabilities: Sequence[float], convention: str = DEFAULT_CONVENTION
+    availabilities: Sequence[float],
+    convention: str = DEFAULT_CONVENTION,
+    *,
+    window: OperatingWindow | None = None,
 ) -> DowntimeTable:
     """Compute allowed downtime for one or more availabilities.
 
     Args:
         availabilities: Availabilities in percent.
         convention: Year convention.
+        window: Operating window the SLA applies to (``None`` = 24/7).
 
     Returns:
         The table with notes.
@@ -437,11 +565,12 @@ def downtime_table(
     """
     if not availabilities:
         raise CalcInputError("give at least one availability")
-    rows = tuple(allowed_downtime(a, convention) for a in availabilities)
+    rows = tuple(allowed_downtime(a, convention, window=window) for a in availabilities)
     info = _convention(convention)
     notes = (
         Note(BOOK, "Allowed downtime = (1 - availability) x period."),
         *_convention_notes(convention),
+        *_window_notes(window),
         Note(PLUGIN, "Month (avg) = year / 12; Month (30 d) is the common SLA window."),
         Note(
             BOOK,
@@ -449,7 +578,9 @@ def downtime_table(
             "failover plus fallback. Pick the nines from money (pa sla downtime-cost).",
         ),
     )
-    return DowntimeTable(convention, info.description, info.source, info.year_days, rows, notes)
+    return DowntimeTable(
+        convention, info.description, info.source, info.year_days, rows, notes, window
+    )
 
 
 def composite(
@@ -538,6 +669,8 @@ def downtime_budget(  # noqa: PLR0913 - mirrors the CLI flags one-to-one
     offline_migrations_per_year: float = 0.0,
     downtime_per_migration_min: float = 60.0,
     convention: str = DEFAULT_CONVENTION,
+    window: OperatingWindow | None = None,
+    deploys_outside_window: bool = False,
 ) -> BudgetResult:
     """Check planned downtime (deployments, offline migrations) against the monthly budget.
 
@@ -549,21 +682,33 @@ def downtime_budget(  # noqa: PLR0913 - mirrors the CLI flags one-to-one
         downtime_per_migration_min: Minutes of downtime per offline migration (the book
             puts an offline migration at about an hour).
         convention: Year convention (the month is year / 12).
+        window: Operating window the SLA applies to (``None`` = 24/7).
+        deploys_outside_window: Deployments run outside the window, so only an overrun
+            past the nightly gap counts against the budget.
 
     Returns:
         Budget, planned use, remainder and verdict.
 
     Raises:
-        CalcInputError: For negative or out-of-range inputs.
+        CalcInputError: For negative or out-of-range inputs, or deployments outside a
+            window that leaves no time outside it.
     """
     non_negative("deploys-per-month", deploys_per_month)
     non_negative("downtime-per-deploy-min", downtime_per_deploy_min)
     non_negative("offline-migrations-per-year", offline_migrations_per_year)
     non_negative("downtime-per-migration-min", downtime_per_migration_min)
-    down = allowed_downtime(availability_pct, convention)
-    month = periods(convention)[1].seconds
+    if deploys_outside_window and (window is None or window.gap_minutes <= 0):
+        raise CalcInputError(
+            "deploys outside the operating window need a window with time outside it "
+            "(--hours-per-day below 24 or --days-per-week below 7)"
+        )
+    down = allowed_downtime(availability_pct, convention, window=window)
+    month = periods(convention, window)[1].seconds
     allowed = down.seconds("month_avg") / 60
-    deploy = deploys_per_month * downtime_per_deploy_min
+    counted = float(downtime_per_deploy_min)
+    if deploys_outside_window and window is not None:
+        counted = max(0.0, counted - window.gap_minutes)
+    deploy = deploys_per_month * counted
     migrations = offline_migrations_per_year * downtime_per_migration_min / 12
     planned = deploy + migrations
     share = (planned / allowed * 100) if allowed > 0 else (0.0 if planned == 0 else None)
@@ -574,9 +719,7 @@ def downtime_budget(  # noqa: PLR0913 - mirrors the CLI flags one-to-one
     else:
         verdict = "fits"
     max_deploys = (
-        None
-        if downtime_per_deploy_min == 0
-        else max(0, math.floor(round((allowed - migrations) / downtime_per_deploy_min, 9)))
+        None if counted == 0 else max(0, math.floor(round((allowed - migrations) / counted, 9)))
     )
     notes = [
         Note(
@@ -585,12 +728,22 @@ def downtime_budget(  # noqa: PLR0913 - mirrors the CLI flags one-to-one
             "unplanned incidents share one budget.",
         ),
         Note(PLUGIN, "Month = year / 12 under the chosen convention."),
+        *_window_notes(window),
         Note(
             PLUGIN,
             f"'tight' means planned downtime uses more than {TIGHT_SHARE_PCT:g}% of "
             "the budget, leaving little for incidents.",
         ),
     ]
+    if deploys_outside_window:
+        notes.append(
+            Note(
+                BOOK,
+                "Deploying in an off-hours window makes basic deployment acceptable "
+                "(Step 5); a deploy that overruns into the operating window counts "
+                "against the budget, so roll back by default.",
+            )
+        )
     if verdict != "fits":
         notes.append(
             Note(
@@ -616,6 +769,9 @@ def downtime_budget(  # noqa: PLR0913 - mirrors the CLI flags one-to-one
         max_deploys_per_month=max_deploys,
         verdict=verdict,
         notes=tuple(notes),
+        window=window,
+        deploys_outside_window=deploys_outside_window,
+        counted_minutes_per_deploy=counted,
     )
 
 
@@ -716,6 +872,7 @@ __all__ = [
     "DowntimeCostRow",
     "DowntimeCostTable",
     "DowntimeTable",
+    "OperatingWindow",
     "Period",
     "PeriodDowntime",
     "allowed_downtime",
@@ -724,5 +881,6 @@ __all__ = [
     "downtime_cost",
     "downtime_loss",
     "downtime_table",
+    "operating_window",
     "periods",
 ]

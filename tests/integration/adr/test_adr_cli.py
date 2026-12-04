@@ -390,3 +390,17 @@ def test_help_texts_exist() -> None:
                         modules=("pragmatic_arch.adr.cli",))  # fmt: skip
         assert code == 0
         assert "--dir" in out.getvalue()
+
+
+def test_adr_new_never_writes_outside_the_repository(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / ".pragmatic-arch.json").write_text('{"adr_dir": "../escaped"}', encoding="utf-8")
+    code, _, err = run(root, "adr", "new", "Use X", "--now", NOW)
+    assert code == 2
+    assert "adr_dir: must be a relative path inside the repository" in err
+    assert not (tmp_path / "escaped").exists()
+    (root / ".pragmatic-arch.json").unlink()
+    code, _, err = run(root, "adr", "new", "Use X", "--dir", "../escaped", "--now", NOW)
+    assert code == 2
+    assert not (tmp_path / "escaped").exists()

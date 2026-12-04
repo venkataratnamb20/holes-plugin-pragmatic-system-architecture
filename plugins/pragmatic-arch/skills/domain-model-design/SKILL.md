@@ -1,6 +1,6 @@
 ---
 name: domain-model-design
-description: "Use when designing or refactoring domain code: aggregates, invariants, value objects, anemic models, design-level Event Storming, or one handler saving several aggregates in a transaction. Python templates included."
+description: "Use when turning design-level workshop output into code or refactoring domain code: aggregates, invariants, value objects, anemic models, or one handler saving several aggregates in a transaction."
 user-invocable: false
 ---
 

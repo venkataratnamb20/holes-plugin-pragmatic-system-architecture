@@ -13,6 +13,11 @@ from pragmatic_arch.core.rules import Rule
 from pragmatic_arch.hooks import findings as fx
 from pragmatic_arch.hooks import io as hio
 
+FAKE_AWS_KEY = "AKIA" + "Q7ZRN2LTWB5XKJ3M"
+"""A syntactically valid, fake AWS key, assembled so secret scanners skip this file."""
+DOC_AWS_KEY = "AKIA" + "IOSFODNN7EXAMPLE"
+"""AWS's documented example key, assembled the same way."""
+
 SECRET = Rule(
     "SEC-SECRET-TEST",
     "exposed-secret",
@@ -102,7 +107,7 @@ def test_allowlisted_path(path: str, allowed: bool) -> None:
     [
         ('API_KEY = "changeme"', True),
         ("password: dummy-password-123", True),
-        ("token = AKIAIOSFODNN7EXAMPLE", True),
+        ("token = " + DOC_AWS_KEY, True),
         ('secret = "xxxxxxxxxxxx"', True),
         ("SECRET=${SECRET_FROM_VAULT}", True),
         ("api_key: <your-api-key>", True),
@@ -133,8 +138,8 @@ def test_is_secret_uses_the_helper_or_falls_back_to_the_category() -> None:
 def test_exempt_secret_by_path_or_placeholder() -> None:
     env = _env({})
     real = SECRET.at("src/a.py", 1)
-    assert not fx.exempt_secret(env, real, "src/a.py", "key = AKIAQ7ZRN2LTWB5XKJ3M")
-    assert fx.exempt_secret(env, real, "tests/fixtures/a.py", "key = AKIAQ7ZRN2LTWB5XKJ3M")
+    assert not fx.exempt_secret(env, real, "src/a.py", "key = " + FAKE_AWS_KEY)
+    assert fx.exempt_secret(env, real, "tests/fixtures/a.py", "key = " + FAKE_AWS_KEY)
     assert fx.exempt_secret(env, real, "src/a.py", "key = changeme")
     assert not fx.exempt_secret(env, SQLI.at("src/a.py", 1), "tests/fixtures/a.py", "x")
 
@@ -146,7 +151,7 @@ def test_unsuppressed_honours_inline_markers_disabled_rules_and_locks() -> None:
     disabled = Config(disabled_rules=frozenset({"SEC-SQLI-*"}))
     assert fx.unsuppressed(found, "src/a.py", text, disabled) == ()
     locked = Config(disabled_rules=frozenset({"SEC-SQLI-*"}), locked_rules=frozenset({"SEC-*"}))
-    assert fx.unsuppressed(found, "src/a.py", text, locked) == (found[1],)
+    assert fx.unsuppressed(found, "src/a.py", text, locked) == found  # locked: unsuppressible
     assert fx.unsuppressed((), "src/a.py", text, Config()) == ()
 
 
@@ -165,7 +170,7 @@ def test_relative_path_inside_outside_and_without_root(tmp_path: Path) -> None:
 
 
 def test_describe_renders_one_safe_line() -> None:
-    finding = SECRET.at("src/a.py", 7, evidence="key = AKIAQ7ZRN2LTWB5XKJ3M")
+    finding = SECRET.at("src/a.py", 7, evidence="key = " + FAKE_AWS_KEY)
     line = fx.describe(finding, max_len=400)
     assert line.startswith("HIGH SEC-SECRET-TEST L7: Cloud access key in source.")
     assert "Fix: Load it from the environment" in line

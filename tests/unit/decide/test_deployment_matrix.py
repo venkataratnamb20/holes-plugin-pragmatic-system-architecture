@@ -249,6 +249,26 @@ def test_thresholds_are_tagged_with_their_source() -> None:
     assert dm.score({}).thresholds == dm.THRESHOLDS
 
 
+def test_counter_force_provenance_follows_the_digest() -> None:
+    # Book Step 4 (04b §10.1): MM1-MM5 and MM7 are the book's; MM4's cut-off and MM6 are added.
+    forces = {i.id: i for i in dm.COUNTER_FORCES}
+    assert {k: v.source for k, v in forces.items()} == {
+        "MM1": "book",
+        "MM2": "book",
+        "MM3": "book",
+        "MM4": "book",
+        "MM5": "book",
+        "MM6": "plugin-default",
+        "MM7": "book",
+    }
+    assert forces["MM4"].threshold_source == "plugin-default"
+    assert all(forces[i].threshold_source is None for i in forces if i != "MM4")
+    scored = {s.id: s for s in dm.score({"counter_forces": {"MM4": 2}}).counter_forces}
+    assert (scored["MM4"].source, scored["MM4"].threshold_source) == ("book", "plugin-default")
+    gates = {g.id: g for g in dm.score({}).readiness}
+    assert (gates["RG7"].source, gates["RG7"].threshold_source) == ("plugin-default", None)
+
+
 def test_catalogue_items_carry_sources() -> None:
     assert {i.id for i in dm.FACTORS} == set(dm.FACTOR_IDS)
     assert next(i for i in dm.COUNTER_FORCES if i.id == "MM6").source == "plugin-default"

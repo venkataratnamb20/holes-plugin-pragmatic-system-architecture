@@ -1,0 +1,603 @@
+{
+  "processes": [
+    {
+      "name": "Book equipment",
+      "criticality": "critical"
+    },
+    {
+      "name": "Hand over and return inspection",
+      "criticality": "critical"
+    },
+    {
+      "name": "Invoice and pay out",
+      "criticality": "critical"
+    },
+    {
+      "name": "Track machine availability",
+      "criticality": "normal"
+    },
+    {
+      "name": "List fleet",
+      "criticality": "normal"
+    },
+    {
+      "name": "Onboard company",
+      "criticality": "normal"
+    },
+    {
+      "name": "Resolve damage dispute",
+      "criticality": "normal"
+    }
+  ],
+  "subdomains": [
+    {
+      "name": "Equipment Booking",
+      "classification": "core",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "high",
+          "complexity": "medium"
+        },
+        "predicted": {
+          "differentiation": "high",
+          "complexity": "medium",
+          "classification": "core",
+          "horizon_months": 12,
+          "rationale": "why customers switch from phoning six yards"
+        }
+      }
+    },
+    {
+      "name": "Live Availability",
+      "classification": "core",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "high",
+          "complexity": "medium"
+        },
+        "predicted": {
+          "differentiation": "high",
+          "complexity": "medium",
+          "classification": "core",
+          "horizon_months": 12,
+          "rationale": "telematics-backed idle status is the main differentiator"
+        }
+      }
+    },
+    {
+      "name": "Delivery Scheduling",
+      "classification": "core",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "high",
+          "complexity": "medium"
+        },
+        "predicted": {
+          "differentiation": "high",
+          "complexity": "medium",
+          "classification": "core",
+          "horizon_months": 12,
+          "rationale": "trustworthy delivery slots booked with the machine"
+        }
+      }
+    },
+    {
+      "name": "Inspection Evidence",
+      "classification": "core",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "high",
+          "complexity": "medium"
+        },
+        "predicted": {
+          "differentiation": "high",
+          "complexity": "medium",
+          "classification": "core",
+          "horizon_months": 12,
+          "rationale": "disputes in days, not weeks; photo archive later trains damage detection"
+        }
+      }
+    },
+    {
+      "name": "Fleet Catalogue",
+      "classification": "supporting",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "low",
+          "complexity": "low"
+        },
+        "predicted": {
+          "differentiation": "low",
+          "complexity": "low",
+          "classification": "supporting",
+          "horizon_months": 12,
+          "rationale": "listing, prices and blackout dates; needed but not why customers come"
+        }
+      }
+    },
+    {
+      "name": "Billing and Settlement",
+      "classification": "supporting",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "medium",
+          "complexity": "medium"
+        },
+        "predicted": {
+          "differentiation": "medium",
+          "complexity": "medium",
+          "classification": "supporting",
+          "horizon_months": 12,
+          "rationale": "one monthly e-invoice is valued, but invoicing rules are standard"
+        }
+      }
+    },
+    {
+      "name": "Company Accounts",
+      "classification": "supporting",
+      "decision": "build",
+      "chart": {
+        "current": {
+          "differentiation": "low",
+          "complexity": "low"
+        },
+        "predicted": {
+          "differentiation": "low",
+          "complexity": "low",
+          "classification": "supporting",
+          "horizon_months": 12,
+          "rationale": "companies, users, roles and credit limits"
+        }
+      }
+    },
+    {
+      "name": "Payments",
+      "classification": "generic",
+      "decision": "buy",
+      "chart": {
+        "current": {
+          "differentiation": "low",
+          "complexity": "medium"
+        },
+        "predicted": {
+          "differentiation": "low",
+          "complexity": "medium",
+          "classification": "generic",
+          "horizon_months": 12,
+          "rationale": "card, SEPA, holds and payouts are a regulated commodity (PayRail)"
+        }
+      }
+    },
+    {
+      "name": "Notifications",
+      "classification": "generic",
+      "decision": "buy",
+      "chart": {
+        "current": {
+          "differentiation": "low",
+          "complexity": "low"
+        },
+        "predicted": {
+          "differentiation": "low",
+          "complexity": "low",
+          "classification": "generic",
+          "horizon_months": 12,
+          "rationale": "SMS delivery is a commodity (TextPort)"
+        }
+      }
+    }
+  ],
+  "contexts": [
+    {
+      "name": "Booking",
+      "subdomain": "Equipment Booking",
+      "complexity": "complicated",
+      "canvas": {
+        "purpose": "Turn a customer's need into a confirmed rental with transport, contract and credit cover",
+        "roles": [
+          "execution"
+        ],
+        "business_model": [
+          "revenue"
+        ],
+        "evolution": "custom-built"
+      }
+    },
+    {
+      "name": "Telematics",
+      "subdomain": "Live Availability",
+      "complexity": "complicated",
+      "canvas": {
+        "purpose": "Know which machines are really idle, where they are and their engine hours",
+        "roles": [
+          "analysis"
+        ],
+        "business_model": [
+          "revenue"
+        ],
+        "evolution": "genesis"
+      }
+    },
+    {
+      "name": "Delivery",
+      "subdomain": "Delivery Scheduling",
+      "complexity": "complicated",
+      "canvas": {
+        "purpose": "Plan low-loader transport in slots customers can trust and give drivers their jobs",
+        "roles": [
+          "execution"
+        ],
+        "business_model": [
+          "revenue"
+        ],
+        "evolution": "custom-built"
+      }
+    },
+    {
+      "name": "Inspection",
+      "subdomain": "Inspection Evidence",
+      "complexity": "complicated",
+      "canvas": {
+        "purpose": "Record tamper-evident hand-over and return evidence and decide damage disputes",
+        "roles": [
+          "execution"
+        ],
+        "business_model": [
+          "reputation",
+          "cost-reduction"
+        ],
+        "evolution": "custom-built"
+      }
+    },
+    {
+      "name": "Fleet Catalogue",
+      "subdomain": "Fleet Catalogue",
+      "complexity": "crud",
+      "canvas": {
+        "purpose": "Let suppliers list machines with prices and blackout dates",
+        "roles": [
+          "draft"
+        ],
+        "business_model": [
+          "engagement"
+        ],
+        "evolution": "product"
+      }
+    },
+    {
+      "name": "Billing",
+      "subdomain": "Billing and Settlement",
+      "complexity": "complicated",
+      "canvas": {
+        "purpose": "Issue one monthly e-invoice per customer, credit notes and supplier settlements",
+        "roles": [
+          "execution"
+        ],
+        "business_model": [
+          "revenue",
+          "compliance"
+        ],
+        "evolution": "product"
+      }
+    },
+    {
+      "name": "Accounts",
+      "subdomain": "Company Accounts",
+      "complexity": "crud",
+      "canvas": {
+        "purpose": "Know which companies and users may book or supply, and their credit limits",
+        "roles": [
+          "enforcer"
+        ],
+        "business_model": [
+          "compliance"
+        ],
+        "evolution": "product"
+      }
+    },
+    {
+      "name": "Payments",
+      "subdomain": "Payments",
+      "complexity": "crud",
+      "canvas": {
+        "purpose": "Hold deposits, collect payments and pay out suppliers through the payment provider",
+        "roles": [
+          "gateway"
+        ],
+        "business_model": [
+          "revenue"
+        ],
+        "evolution": "commodity"
+      }
+    },
+    {
+      "name": "Notifications",
+      "subdomain": "Notifications",
+      "complexity": "crud",
+      "canvas": {
+        "purpose": "Tell drivers and foremen about jobs and booking changes by SMS",
+        "roles": [
+          "gateway"
+        ],
+        "business_model": [
+          "engagement"
+        ],
+        "evolution": "commodity"
+      }
+    }
+  ],
+  "external_systems": [
+    {
+      "name": "PayRail",
+      "kind": "third-party"
+    },
+    {
+      "name": "InkPoint",
+      "kind": "third-party"
+    },
+    {
+      "name": "KreditKompass",
+      "kind": "third-party"
+    },
+    {
+      "name": "FleetBridge",
+      "kind": "third-party"
+    },
+    {
+      "name": "MapGrid",
+      "kind": "third-party"
+    },
+    {
+      "name": "TextPort",
+      "kind": "third-party"
+    }
+  ],
+  "relations": [
+    {
+      "upstream": "Accounts",
+      "downstream": "Booking",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "query",
+          "name": "Get company status and credit limit"
+        }
+      ]
+    },
+    {
+      "upstream": "Fleet Catalogue",
+      "downstream": "Booking",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Machine listed"
+        },
+        {
+          "kind": "event",
+          "name": "Blackout dates set"
+        }
+      ]
+    },
+    {
+      "upstream": "Fleet Catalogue",
+      "downstream": "Telematics",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "query",
+          "name": "Machines with a telematics box"
+        }
+      ]
+    },
+    {
+      "upstream": "Telematics",
+      "downstream": "Booking",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Machine idle status changed"
+        }
+      ]
+    },
+    {
+      "upstream": "Telematics",
+      "downstream": "Inspection",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "query",
+          "name": "Engine hours at a point in time"
+        }
+      ]
+    },
+    {
+      "upstream": "Payments",
+      "downstream": "Booking",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "command",
+          "name": "Hold deposit"
+        },
+        {
+          "kind": "event",
+          "name": "Deposit held"
+        }
+      ]
+    },
+    {
+      "upstream": "Payments",
+      "downstream": "Billing",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "command",
+          "name": "Collect invoice"
+        },
+        {
+          "kind": "command",
+          "name": "Pay out supplier"
+        },
+        {
+          "kind": "event",
+          "name": "Payment received"
+        }
+      ]
+    },
+    {
+      "upstream": "Booking",
+      "downstream": "Delivery",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Booking confirmed"
+        }
+      ]
+    },
+    {
+      "upstream": "Booking",
+      "downstream": "Inspection",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "query",
+          "name": "Rental details"
+        }
+      ]
+    },
+    {
+      "upstream": "Delivery",
+      "downstream": "Inspection",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Machine delivered"
+        }
+      ]
+    },
+    {
+      "upstream": "Booking",
+      "downstream": "Billing",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Rental completed"
+        }
+      ]
+    },
+    {
+      "upstream": "Delivery",
+      "downstream": "Billing",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Delivery completed"
+        }
+      ]
+    },
+    {
+      "upstream": "Inspection",
+      "downstream": "Billing",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Damage charged"
+        }
+      ]
+    },
+    {
+      "upstream": "Accounts",
+      "downstream": "Billing",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "query",
+          "name": "Billing address and public-sector flag"
+        }
+      ]
+    },
+    {
+      "upstream": "Booking",
+      "downstream": "Notifications",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Booking confirmed"
+        }
+      ]
+    },
+    {
+      "upstream": "Delivery",
+      "downstream": "Notifications",
+      "pattern": "customer-supplier",
+      "interactions": [
+        {
+          "kind": "event",
+          "name": "Delivery job assigned"
+        }
+      ]
+    },
+    {
+      "upstream": "KreditKompass",
+      "downstream": "Accounts",
+      "pattern": [
+        "OHS",
+        "ACL"
+      ]
+    },
+    {
+      "upstream": "FleetBridge",
+      "downstream": "Telematics",
+      "pattern": [
+        "OHS",
+        "ACL"
+      ]
+    },
+    {
+      "upstream": "MapGrid",
+      "downstream": "Delivery",
+      "pattern": [
+        "OHS",
+        "ACL"
+      ]
+    },
+    {
+      "upstream": "InkPoint",
+      "downstream": "Booking",
+      "pattern": [
+        "OHS",
+        "ACL"
+      ]
+    },
+    {
+      "upstream": "PayRail",
+      "downstream": "Payments",
+      "pattern": [
+        "OHS",
+        "ACL"
+      ]
+    },
+    {
+      "upstream": "TextPort",
+      "downstream": "Notifications",
+      "pattern": [
+        "OHS",
+        "ACL"
+      ]
+    }
+  ]
+}

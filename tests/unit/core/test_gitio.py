@@ -209,11 +209,11 @@ def test_make_runner_invokes_git_without_shell(tmp_path: Path) -> None:
         seen.update(kwargs)
         return _Completed(0, "ok é\n".encode())
 
-    run = make_runner(tmp_path, timeout_s=3.0, spawn=spawn)
+    run = make_runner(tmp_path, timeout_s=3.0, spawn=spawn, git="/usr/bin/git")
     assert run(["git", "status"]) == "ok é\n"
     argv = seen["argv"]
     assert isinstance(argv, list)
-    assert argv[:3] == ["git", "-C", str(tmp_path)]
+    assert argv[:3] == ["/usr/bin/git", "-C", str(tmp_path)]
     assert argv[-1] == "status"
     assert argv.count("status") == 1
     assert "git" not in argv[1:]
@@ -236,7 +236,7 @@ def test_make_runner_hides_console_windows_on_windows(tmp_path: Path) -> None:
         seen.update(kwargs)
         return _Completed(0, b"")
 
-    make_runner(tmp_path, spawn=spawn, is_windows=True)(["status"])
+    make_runner(tmp_path, spawn=spawn, is_windows=True, git="C:/Git/cmd/git.exe")(["status"])
     assert seen["creationflags"] == 0x08000000
 
 
@@ -261,10 +261,125 @@ def test_make_runner_raises_git_error(tmp_path: Path, behaviour: object, fragmen
             raise behaviour
         return behaviour
 
-    run = make_runner(tmp_path, spawn=spawn)
+    run = make_runner(tmp_path, spawn=spawn, git="/usr/bin/git")
     with pytest.raises(GitError, match=fragment):
         run(["log"])
 
 
 def test_module_exports_runner_alias() -> None:
     assert gitio.GitRunner is not None
+
+
+def test_make_runner_scrubs_repository_redirecting_git_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hostile = {
+        "GIT_DIR": "/elsewhere/.git",
+        "GIT_WORK_TREE": "/elsewhere",
+        "GIT_INDEX_FILE": "/elsewhere/index",
+        "GIT_COMMON_DIR": "/elsewhere/.git",
+        "GIT_OBJECT_DIRECTORY": "/elsewhere/objects",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/elsewhere/alt",
+    }
+    for key, value in hostile.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "kept")
+    seen: dict[str, object] = {}
+
+    def spawn(argv: Sequence[str], **kwargs: object) -> _Completed:
+        seen.update(kwargs)
+        return _Completed(0, b"")
+
+    make_runner(tmp_path, spawn=spawn, git="/usr/bin/git")(["status"])
+    env = seen["env"]
+    assert isinstance(env, dict)
+    assert not set(hostile) & set(env)
+    assert env["GIT_AUTHOR_NAME"] == "kept"
+
+
+def test_find_git_ignores_relative_and_working_directory_path_entries(tmp_path: Path) -> None:
+    import os
+
+    planted = tmp_path / "repo"
+    real = tmp_path / "bin"
+    checked: list[str] = []
+
+    def which(candidate: str) -> str | None:
+        checked.append(candidate)
+        return candidate if candidate.startswith(str(real)) else None
+
+    path_env = os.pathsep.join([".", "", "relative/bin", str(planted), str(real)])
+    found = gitio.find_git(path_env, avoid=(str(planted),), which=which)
+    assert found == str(real / "git")
+    assert all(c.startswith(str(real)) for c in checked)
+    assert gitio.find_git(".", which=which) is None
+    windows = gitio.find_git(str(real), which=which, is_windows=True)
+    assert windows == str(real / "git.exe")
+
+
+def test_make_runner_without_git_on_path_raises_git_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    run = make_runner(tmp_path, spawn=lambda *_a, **_k: _Completed(0, b""))
+    with pytest.raises(GitError, match="not installed"):
+        run(["status"])
+
+
+def test_make_runner_survives_a_deleted_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone() -> Path:
+        raise FileNotFoundError("cwd removed")
+
+    monkeypatch.setattr(gitio.Path, "cwd", staticmethod(gone))
+    seen: dict[str, object] = {}
+
+    def spawn(argv: Sequence[str], **kwargs: object) -> _Completed:
+        seen["argv"] = list(argv)
+        return _Completed(0, b"")
+
+    make_runner(tmp_path, spawn=spawn)(["status"])
+    argv = seen["argv"]
+    assert isinstance(argv, list)
+    assert gitio.os.path.isabs(argv[0])
+
+
+def test_log_asks_for_nul_separated_numstat(fake_git) -> None:
+    run = fake_git({"log": ""})
+    log(run)
+    assert "-z" in run.calls[0]
+
+
+def test_parse_log_z_never_reads_arrows_in_file_names_as_renames() -> None:
+    out = (
+        f"{R}{'a' * 40}{F}Ada{F}a@x{F}1{F}{F}second\0\n"
+        "0\t0\t\0src/x => y.py\0src/z.py\0"
+        f"{R}{'b' * 40}{F}Ada{F}a@x{F}1{F}{F}first: a => b\0\n"
+        "1\t0\tsrc/x => y.py\0" + "2\t0\ttab\tname.py\0-\t-\tlogo.png\0bad\0x\ty\tz.py\0"
+        f"{R}{'c' * 40}{F}Ada{F}a@x{F}1{F}{'a' * 40} {'b' * 40}{F}merge\0"
+        f"{R}{'d' * 40}{F}Ada{F}a@x{F}1{F}{F}cut\0\n3\t1\t\0only-old.py\0"
+    )
+    second, first, merge, cut = parse_log(out)
+    assert second.files == (FileChange("src/z.py", 0, 0, "src/x => y.py"),)
+    assert first.subject == "first: a => b"
+    assert first.files == (
+        FileChange("src/x => y.py", 1, 0),
+        FileChange("tab\tname.py", 2, 0),
+        FileChange("logo.png", None, None),
+    )
+    assert merge.parents == ("a" * 40, "b" * 40)
+    assert merge.files == ()
+    assert cut.files == ()
+
+
+def test_format_log_renders_the_nul_separated_form() -> None:
+    commit = Commit("a" * 40, "Ada", "a@x", 1, "s", (), (FileChange("x => y.py", 1, 1),))
+    assert "\0" in format_log([commit])
+    assert parse_log(format_log([commit])) == (commit,)
+
+
+def test_real_git_log_with_arrow_file_names(git_repo) -> None:
+    root = git_repo({"src/x => y.py": "a\n"})
+    (commit,) = log(make_runner(root))
+    assert commit.files == (FileChange("src/x => y.py", 1, 0),)

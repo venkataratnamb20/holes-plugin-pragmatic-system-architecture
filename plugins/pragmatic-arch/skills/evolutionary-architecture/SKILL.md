@@ -1,6 +1,6 @@
 ---
 name: evolutionary-architecture
-description: "Use when asking if the system is over- or under-engineered, which evolution stage it is in, whether to add Kubernetes, CQRS, event sourcing or layers now or later, or 'our monolith is getting messy'. `pa stage`; proposes the smallest next step."
+description: "Use when asking if the current system is over- or under-engineered ('overkill', 'too complex', premature), which evolution stage it is in, whether Kubernetes, CQRS, event sourcing or layers belong now or later, or 'our monolith is getting messy'."
 user-invocable: false
 ---
 
@@ -43,6 +43,19 @@ real signals appear, and leave a stage record plus ADRs behind every change.
 Two pitfalls frame every verdict: **too complex from the start** (about 50% of the cases the
 author met) and **too trivial for too long** (about 30%). Check both directions every time.
 
+## When new machinery is requested without a measured problem
+
+"Move us to Kubernetes", "add CQRS / event sourcing / a cache now", "split it up": do not
+start, and do not dismiss it. Ask which problem it should solve, then compute: `pa stage`
+(stage, over-engineering and under-evolution evidence), the load with `pa capacity rps` and
+`pa capacity instances`, and the cost share with `pa economics component-share`. Explain with
+those figures, respectfully, why it does not pay off at this stage (or that it does), offer the
+smallest step that serves the goal (measure the bottleneck, fix one module, a load test), and
+give revisit triggers as metric + threshold. Ask before writing `evolution.md`, an ADR or any
+code; if the user still wants the change, record their decision with its risks once they
+approve the wording. A split is a Step 4 question: use the `deployment-strategy` skill's
+pushback steps.
+
 ## Procedure
 
 1. **Load context.** Read `docs/architecture/evolution.md` (previous `stage` block),
@@ -51,8 +64,9 @@ author met) and **too trivial for too long** (about 30%). Check both directions 
 2. **Measure the repo.** Run `stage` (fast). Run `review` instead when a full brownfield
    picture is also wanted; it attaches the same stage verdict.
 3. **Ask what changed**, only for facts you lack (question list and answers file in
-   [references/stage-detector.md](references/stage-detector.md)). Save the answers to
-   `.pragmatic-arch/stage-answers.json` and re-run `stage --answers`.
+   [references/stage-detector.md](references/stage-detector.md)). Save the answers (to
+   `.pragmatic-arch/stage-answers.json` if the user wants them kept, otherwise a temporary
+   file) and re-run `stage --answers`.
 4. **Recompute the numbers**: RPS average and peak, instances; for Stage 3 also payback
    and component share. Use the calculators, never mental arithmetic.
 5. **Re-plot P/C/M** with arrows against the previous record; choose the focus driver.
@@ -62,9 +76,10 @@ author met) and **too trivial for too long** (about 30%). Check both directions 
    ([references/stages.md](references/stages.md),
    [references/module-patterns.md](references/module-patterns.md)); test every proposal
    against [references/pitfalls.md](references/pitfalls.md) in both directions.
-8. **Write the record** to `docs/architecture/evolution.md` from
+8. **Write the record, once the user agrees**, to `docs/architecture/evolution.md` from
    [references/evolution-template.md](references/evolution-template.md), including the
-   `stage` block, and draft one ADR per decision with `adr new`.
+   `stage` block, and draft one ADR per decision with `adr new` (via the
+   `architecture-decision-log` skill).
 9. **Close with** the smallest next step, its measurable benefit, and the revisit triggers
    (the numbers that would move the system, or one module, to another stage).
 
@@ -108,6 +123,9 @@ current stage (full template in [references/evolution-template.md](references/ev
 
 ## Read when…
 
+- `${CLAUDE_PLUGIN_ROOT}/skills/architecture-journey/references/principles.md`: before
+  recommending any new component or restructuring, or when a proposal needs a pragmatism
+  challenge.
 - [references/stages.md](references/stages.md): entering or leaving a stage; per-stage
   defaults and the Area → Decision tables.
 - [references/pitfalls.md](references/pitfalls.md): the project paradox, too complex from

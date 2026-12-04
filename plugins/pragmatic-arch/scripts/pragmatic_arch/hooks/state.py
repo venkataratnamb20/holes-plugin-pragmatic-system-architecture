@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import json
 import os
+import stat
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -192,14 +193,25 @@ def load(environ: Mapping[str, str], session_id: str) -> SessionState:
         session_id: Claude Code session id.
 
     Returns:
-        The state.
+        The state (empty when the file is missing, unreadable, not a regular file or a
+        symlink: a planted link must never feed the hooks).
     """
     path = state_path(environ, session_id)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags |= getattr(os, "O_BINARY", 0)
     try:
-        with path.open("rb") as handle:
-            size = handle.seek(0, os.SEEK_END)
-            handle.seek(max(0, size - MAX_STATE_BYTES))
-            data = handle.read()
+        if stat.S_ISLNK(path.lstat().st_mode):  # O_NOFOLLOW does not exist on Windows
+            return SessionState()
+        fd = os.open(path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):  # FIFO or directory planted here
+                return SessionState()
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                size = handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, size - MAX_STATE_BYTES))
+                data = handle.read()
+        finally:
+            os.close(fd)
     except OSError:
         return SessionState()
     return summarise(parse_events(data.decode("utf-8", "replace")))
@@ -317,7 +329,8 @@ def record_error(
         }
         path = last_error_path(environ)
         ensure_private_dir(path.parent)
-        atomic_write_text(path, json.dumps(record, ensure_ascii=True, sort_keys=True) + "\n")
+        text = json.dumps(record, ensure_ascii=True, sort_keys=True) + "\n"
+        atomic_write_text(path, text, private=True)
     except Exception:  # diagnostics must never break a hook
         return False
     return True

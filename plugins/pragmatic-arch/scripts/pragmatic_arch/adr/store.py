@@ -3,6 +3,9 @@
 Everything that touches the disk or git lives here so ``adl``, ``lint``, ``ops`` and
 ``index`` stay pure. Writes are atomic (temporary file + ``os.replace``), UTF-8 with LF
 line endings, and a record file is never overwritten: records are immutable (book Step 7).
+The log directory must resolve inside the repository (``--dir`` and ``adr_dir`` are
+relative; symlinks are resolved), records are created with a hard link that fails when
+the name exists, and files keep the user's umask-based permissions.
 Git access goes through an injected :data:`~pragmatic_arch.core.gitio.GitRunner`.
 
 Examples:
@@ -22,11 +25,11 @@ from types import MappingProxyType
 
 from pragmatic_arch.adr.adl import AdrRecord, is_record_name, parse_record
 from pragmatic_arch.core.artifacts import find_blocks
-from pragmatic_arch.core.config import Config, resolve_adr_dir
+from pragmatic_arch.core.config import Config, repo_relative_dir, resolve_adr_dir
 from pragmatic_arch.core.errors import ConfigError
-from pragmatic_arch.core.fs import DiskSource
+from pragmatic_arch.core.fs import DiskSource, inside_root
 from pragmatic_arch.core.gitio import GitError, GitRunner, is_repo
-from pragmatic_arch.core.paths import atomic_write_text
+from pragmatic_arch.core.paths import SymlinkRefusedError, atomic_write_text, create_new_text
 
 __all__ = [
     "AdrLog",
@@ -69,14 +72,22 @@ def resolve_dir(root: Path, cfg: Config, override: str | None) -> Path:
     Args:
         root: Repository root.
         cfg: Configuration.
-        override: ``--dir`` value (relative paths are resolved against the root).
+        override: ``--dir`` value, relative to the root.
 
     Returns:
         Directory path (may not exist yet).
+
+    Raises:
+        ConfigError: When ``--dir`` is absolute or uses ``..``, or the directory resolves
+            (through a symlink) outside the repository.
     """
     if override:
-        return Path(root) / override
-    return resolve_adr_dir(root, cfg)
+        directory = Path(root) / repo_relative_dir(override, "--dir")
+    else:
+        directory = resolve_adr_dir(root, cfg)
+    if not inside_root(root, directory):
+        raise ConfigError(f"{directory.name}: decision log resolves outside the repository")
+    return directory
 
 
 def display_path(root: Path, path: Path) -> str:
@@ -156,12 +167,14 @@ def create_file(path: Path, text: str) -> Path:
         The path.
 
     Raises:
-        ConfigError: When the file already exists.
+        ConfigError: When the file already exists (even as a dangling symlink).
         OSError: When it cannot be written.
     """
-    if path.exists():
-        raise ConfigError(f"{path.as_posix()}: already exists; records are never overwritten")
-    return atomic_write_text(path, text)
+    try:
+        return create_new_text(path, text)
+    except FileExistsError as exc:
+        message = f"{path.as_posix()}: already exists; records are never overwritten"
+        raise ConfigError(message) from exc
 
 
 def read_utf8(path: Path) -> str | None:
@@ -195,11 +208,16 @@ def write_if_changed(path: Path, text: str) -> bool:
         ``True`` when the file was written.
 
     Raises:
-        ConfigError: When an existing file is not UTF-8.
+        ConfigError: When an existing file is not UTF-8 or is a symlink.
     """
+    if path.is_symlink():
+        raise ConfigError(f"{path.as_posix()}: is a symlink; refusing to replace it")
     if read_utf8(path) == text:
         return False
-    atomic_write_text(path, text)
+    try:
+        atomic_write_text(path, text, refuse_symlink=True)
+    except SymlinkRefusedError as exc:  # swapped in after the check above
+        raise ConfigError(f"{path.as_posix()}: {exc}") from exc
     return True
 
 

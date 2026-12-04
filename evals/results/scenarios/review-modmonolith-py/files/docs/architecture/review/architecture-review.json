@@ -1,0 +1,952 @@
+{
+  "generated_at": "2026-12-04T05:16:19+00:00",
+  "journey": {
+    "blocks": [],
+    "decision_log": {
+      "adr_count": 3,
+      "exists": true,
+      "path": "docs/adr"
+    },
+    "docs_dir": "docs/architecture",
+    "loops": [],
+    "mode": "brownfield",
+    "next_step": {
+      "command": "/pragmatic-arch:drivers",
+      "kind": "next",
+      "reason": "missing: drivers.md",
+      "step": 1,
+      "title": "Understand architecture"
+    },
+    "opted_in": true,
+    "problems": [],
+    "progress": "0/8",
+    "root": "/tmp/pa-runs/review-modmonolith-py",
+    "steps": [
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:drivers",
+        "done": false,
+        "missing": [
+          "drivers.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 1,
+        "title": "Understand architecture"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:domain",
+        "done": false,
+        "missing": [
+          "workshop board or story (domain/*.board.md, domain/*.story.md)",
+          "context map (domain/context-map.json)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 2,
+        "title": "Discover the business domain"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:environment",
+        "done": false,
+        "missing": [
+          "environment.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 3,
+        "title": "Recognise the environment"
+      },
+      {
+        "artifacts_found": [
+          "docs/adr/0001-modular-monolith.md",
+          "docs/adr/0002-module-facades-and-in-process-events.md"
+        ],
+        "blocks": [],
+        "command": "/pragmatic-arch:deployment",
+        "done": false,
+        "missing": [
+          "a valid `pragmatic-arch deployment` block"
+        ],
+        "optional": false,
+        "problems": [
+          "no `pragmatic-arch deployment` block yet; later steps read it"
+        ],
+        "status": "partial",
+        "step": 4,
+        "title": "Choose deployment strategy"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:release",
+        "done": false,
+        "missing": [
+          "release decision (release.md or a release ADR)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 5,
+        "title": "Define release strategy"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:testing",
+        "done": false,
+        "missing": [
+          "testing.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 6,
+        "title": "Focus on testing"
+      },
+      {
+        "artifacts_found": [
+          "docs/adr/0001-modular-monolith.md"
+        ],
+        "blocks": [],
+        "command": "/pragmatic-arch:evolve",
+        "done": false,
+        "missing": [
+          "evolution.md (stage record)",
+          "a valid `pragmatic-arch stage` block"
+        ],
+        "optional": false,
+        "problems": [
+          "no `pragmatic-arch stage` block yet; later steps read it"
+        ],
+        "status": "partial",
+        "step": 7,
+        "title": "Evolve your architecture"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:security",
+        "done": false,
+        "missing": [
+          "security.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 8,
+        "title": "Don't forget about security"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:debt",
+        "done": false,
+        "missing": [
+          "tech-debt.md"
+        ],
+        "optional": true,
+        "problems": [],
+        "status": "missing",
+        "step": 0,
+        "title": "Extras: metrics, practices and katas"
+      }
+    ]
+  },
+  "results": [
+    {
+      "analyzer": "database",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "shared-database",
+          "confidence": "medium",
+          "evidence": "JOIN catalog.tools AS t ON t.id = l.tool_id",
+          "fingerprint": "5657151888e32e72287ff83ecc695f3727c4d0bc",
+          "key": "loans->catalog:catalog.tools",
+          "location": {
+            "line": 77,
+            "path": "toolshed/loans/infrastructure/repository.py"
+          },
+          "message": "loans reads table catalog.tools owned by catalog.",
+          "remedy": "Replace the query with a call to the owning module's public API (or a read model fed by its events). Cross-schema access needs an explicit schema name and should be rare (Book Step 4: modules never reach into each other's data).",
+          "rule_id": "DB-CROSS-MODULE-QUERY",
+          "severity": "medium",
+          "step": 4
+        }
+      ],
+      "metrics": {
+        "schema_per_module": true,
+        "tables_by_owner": {
+          "billing": [
+            "billing.invoice_lines",
+            "billing.invoices"
+          ],
+          "catalog": [
+            "catalog.tools"
+          ],
+          "loans": [
+            "loans.loans"
+          ],
+          "notifications": [
+            "notifications.outbox",
+            "notifications.recipients"
+          ]
+        }
+      }
+    },
+    {
+      "analyzer": "messaging",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "tech-debt",
+          "confidence": "medium",
+          "evidence": "CREATE TABLE notifications.outbox (",
+          "fingerprint": "cba1ff55b9d4d1d63e09a4280f101e726ca66b79",
+          "key": "outbox",
+          "location": {
+            "line": 8,
+            "path": "migrations/notifications/0001_create_outbox.sql"
+          },
+          "message": "The outbox table outbox has no archive or cleanup job.",
+          "remedy": "Add a recurring job (daily is enough) that archives or deletes processed outbox and inbox rows so the tables do not degrade performance (Book Step 4: housekeeping).",
+          "rule_id": "MSG-OUTBOX-NO-CLEANUP",
+          "severity": "low",
+          "step": 7
+        },
+        {
+          "added": false,
+          "category": "missing-idempotency",
+          "confidence": "medium",
+          "evidence": "bus.subscribe(LoanReturned, billing.invoice_returned_loan)",
+          "fingerprint": "0406f4937939461521e9b82f4c94ad482d1332ea",
+          "key": "in-process:",
+          "location": {
+            "line": 15,
+            "path": "toolshed/billing/handlers.py"
+          },
+          "message": "2 in-process event handler file(s) have no processed-message check; acceptable while the bus is in-memory (Stage 1).",
+          "remedy": "Record processed message ids (an inbox keyed by the sender's message id) and make the handler idempotent, so redelivery causes no extra side effects (Book Step 4: inbox).",
+          "rule_id": "MSG-NO-IDEMPOTENCY",
+          "severity": "info",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "missing-outbox",
+          "confidence": "medium",
+          "evidence": "self._bus.publish(ToolSentToService(tool_id=tool_id, name=tool.name))",
+          "fingerprint": "fd9fa0dfd19f8f42ad7008dffc42fcc5f2b3f6a7",
+          "key": "send_to_service:_bus.publish",
+          "location": {
+            "line": 65,
+            "path": "toolshed/catalog/api.py"
+          },
+          "message": "send_to_service writes the database (line 63) and publishes via _bus.publish without an outbox on an in-process bus (fine at Stage 1 while lost events are rare).",
+          "remedy": "Write the message to an outbox table in the same transaction as the business change and let a background processor publish it (at-least-once). With an in-memory queue this can wait until lost events stop being rare (Book Steps 4 and 7).",
+          "rule_id": "MSG-DUAL-WRITE",
+          "severity": "info",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "missing-outbox",
+          "confidence": "medium",
+          "evidence": "self._bus.publish(ToolRetired(tool_id=tool_id, name=tool.name))",
+          "fingerprint": "9791757d88f9db70c9f033a339ced4afd6a96dd2",
+          "key": "retire:_bus.publish",
+          "location": {
+            "line": 80,
+            "path": "toolshed/catalog/api.py"
+          },
+          "message": "retire writes the database (line 78) and publishes via _bus.publish without an outbox on an in-process bus (fine at Stage 1 while lost events are rare).",
+          "remedy": "Write the message to an outbox table in the same transaction as the business change and let a background processor publish it (at-least-once). With an in-memory queue this can wait until lost events stop being rare (Book Steps 4 and 7).",
+          "rule_id": "MSG-DUAL-WRITE",
+          "severity": "info",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "missing-outbox",
+          "confidence": "medium",
+          "evidence": "self._bus.publish(LoanStarted(loan.id, member_id, tool_id, loan.started_on, loan.due_on))",
+          "fingerprint": "cce1f8968321feaa06447f2c71a38c6b7988cabb",
+          "key": "borrow:_bus.publish",
+          "location": {
+            "line": 78,
+            "path": "toolshed/loans/api.py"
+          },
+          "message": "borrow writes the database (line 76) and publishes via _bus.publish without an outbox on an in-process bus (fine at Stage 1 while lost events are rare).",
+          "remedy": "Write the message to an outbox table in the same transaction as the business change and let a background processor publish it (at-least-once). With an in-memory queue this can wait until lost events stop being rare (Book Steps 4 and 7).",
+          "rule_id": "MSG-DUAL-WRITE",
+          "severity": "info",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "missing-outbox",
+          "confidence": "medium",
+          "evidence": "self._bus.publish(",
+          "fingerprint": "673c3cd83341c192aa92a8699b558c03c066b54c",
+          "key": "return_tool:_bus.publish",
+          "location": {
+            "line": 94,
+            "path": "toolshed/loans/api.py"
+          },
+          "message": "return_tool writes the database (line 91) and publishes via _bus.publish without an outbox on an in-process bus (fine at Stage 1 while lost events are rare).",
+          "remedy": "Write the message to an outbox table in the same transaction as the business change and let a background processor publish it (at-least-once). With an in-memory queue this can wait until lost events stop being rare (Book Steps 4 and 7).",
+          "rule_id": "MSG-DUAL-WRITE",
+          "severity": "info",
+          "step": 4
+        }
+      ],
+      "metrics": {
+        "brokers": [],
+        "in_process_buses": [
+          "in-process-bus"
+        ],
+        "inbox_present": false,
+        "outbox_present": true,
+        "transport": "in-process"
+      }
+    },
+    {
+      "analyzer": "deployment",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "deployable_count": 0,
+        "deployables": [],
+        "infra_components": [],
+        "service_call_graph": {}
+      }
+    },
+    {
+      "analyzer": "modules",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "boundary-violation",
+          "confidence": "high",
+          "evidence": "from toolshed.catalog.infrastructure.repository import SqliteToolRepository",
+          "fingerprint": "97eaa85035e884280b7f9c05568ce19c2185f89f",
+          "key": "billing->catalog:toolshed/catalog/infrastructure/repository.py:toolshed.catalog.infrastructure.repository",
+          "location": {
+            "line": 10,
+            "path": "toolshed/billing/infrastructure/tool_rates.py"
+          },
+          "message": "Module billing imports toolshed/catalog/infrastructure/repository.py, an internal file of module catalog, instead of its public API.",
+          "remedy": "Book Step 4: modules hide their internals. Call the other module only through its public facade (api.py, index.ts, the base package or a Contracts/IntegrationEvents project) or react to its published events, and guard the rule with an architecture test (import-linter, dependency-cruiser, ArchUnit/Spring Modulith, NetArchTest).",
+          "rule_id": "MOD-INTERNAL-IMPORT",
+          "severity": "medium",
+          "step": 4
+        },
+        {
+          "added": true,
+          "category": "cyclic-dependency",
+          "confidence": "high",
+          "evidence": "from toolshed.billing import api as billing_api",
+          "fingerprint": "30652683cf76c1b40af71570e1b3f094f18ca87d",
+          "key": "billing<->loans",
+          "location": {
+            "line": 9,
+            "path": "toolshed/loans/api.py"
+          },
+          "message": "Modules billing, loans depend on each other (billing -> loans -> billing); loans -> billing has the fewest imports (1) and is the cheapest edge to invert.",
+          "remedy": "Invert the weakest edge: publish an event the other module subscribes to, move the shared concept behind one module's facade, or merge the two modules if they always change together (Book Steps 4 and 7).",
+          "rule_id": "MOD-CYCLE",
+          "severity": "medium",
+          "step": 7
+        }
+      ],
+      "metrics": {
+        "cycles": [
+          [
+            "billing",
+            "loans"
+          ]
+        ],
+        "module_count": 4,
+        "module_graph": {
+          "billing": [
+            "catalog",
+            "loans"
+          ],
+          "catalog": [],
+          "loans": [
+            "billing",
+            "catalog"
+          ],
+          "notifications": [
+            "loans"
+          ]
+        },
+        "module_loc": {
+          "billing": 234,
+          "catalog": 180,
+          "loans": 265,
+          "notifications": 177
+        },
+        "modules": {
+          "billing": {
+            "files": 9,
+            "loc": 234
+          },
+          "catalog": {
+            "files": 7,
+            "loc": 180
+          },
+          "loans": {
+            "files": 7,
+            "loc": 265
+          },
+          "notifications": {
+            "files": 7,
+            "loc": 177
+          }
+        }
+      }
+    },
+    {
+      "analyzer": "release",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "automation": "manual",
+        "automation_evidence": [
+          ".github/workflows/ci.yml: no production deploy step"
+        ],
+        "ci_systems": [
+          "github-actions"
+        ],
+        "deploy_strategy": null
+      }
+    },
+    {
+      "analyzer": "tests_shape",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "counts": {
+          "e2e": 2,
+          "integration": 17,
+          "other": 0,
+          "unit": 38
+        },
+        "low_confidence_files": [],
+        "module_verdicts": {
+          "billing": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "pyramid",
+            "verdict": "unknown"
+          },
+          "catalog": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "pyramid",
+            "verdict": "unknown"
+          },
+          "loans": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "pyramid",
+            "verdict": "unknown"
+          },
+          "notifications": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "pyramid",
+            "verdict": "unknown"
+          }
+        },
+        "per_module": {
+          "app-level": {
+            "e2e": 0,
+            "integration": 2,
+            "other": 0,
+            "unit": 3
+          },
+          "billing": {
+            "e2e": 0,
+            "integration": 4,
+            "other": 0,
+            "unit": 13
+          },
+          "catalog": {
+            "e2e": 0,
+            "integration": 4,
+            "other": 0,
+            "unit": 7
+          },
+          "loans": {
+            "e2e": 2,
+            "integration": 5,
+            "other": 0,
+            "unit": 12
+          },
+          "notifications": {
+            "e2e": 0,
+            "integration": 2,
+            "other": 0,
+            "unit": 3
+          }
+        },
+        "profile": {
+          "api_centric": false,
+          "distributed": false,
+          "greenfield": false,
+          "legacy": false
+        },
+        "recommended_reason": "default for applications with business logic",
+        "recommended_shape": "pyramid",
+        "separate": {
+          "architecture": 0,
+          "contract": 0,
+          "performance": 0
+        },
+        "shape": "pyramid",
+        "test_files": 12
+      }
+    },
+    {
+      "analyzer": "history",
+      "errors": [
+        "skipped: needs a git repository"
+      ],
+      "findings": [],
+      "metrics": {}
+    },
+    {
+      "analyzer": "security",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "supply-chain",
+          "confidence": "high",
+          "evidence": "ecosystems: pip",
+          "fingerprint": "46cc46a669d9e7139080cad3d17ec3879c7965d5",
+          "key": "updates",
+          "location": null,
+          "message": "No dependency-update automation (Dependabot or Renovate) is configured.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-010",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "security-other",
+          "confidence": "high",
+          "evidence": "",
+          "fingerprint": "52a8255d5d34b8536a2fd130e5e5d19bcc2be448",
+          "key": "sast",
+          "location": {
+            "line": null,
+            "path": ".github/workflows/ci.yml"
+          },
+          "message": "CI runs no static analysis or secret scanning.",
+          "remedy": "Add SAST and secret scanning to the pipeline early and let them break the build on new high-severity findings; schedule regular penetration tests.",
+          "rule_id": "SEC-OTHER-014",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "dd7abf6888cc7dda62176e7c8c40a4660a0e4137",
+          "key": "sca",
+          "location": {
+            "line": null,
+            "path": ".github/workflows/ci.yml"
+          },
+          "message": "CI runs no dependency vulnerability scan (SCA).",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-015",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "low",
+          "evidence": "- uses: actions/checkout@v4",
+          "fingerprint": "9f61b703a71693778dc56a43d0d64b61651384fc",
+          "key": "",
+          "location": {
+            "line": 12,
+            "path": ".github/workflows/ci.yml"
+          },
+          "message": "GitHub Actions are referenced by a movable tag instead of a commit SHA.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-002",
+          "severity": "low",
+          "step": 8
+        }
+      ],
+      "metrics": {
+        "files_scanned": 59,
+        "findings_by_category": {
+          "security-other": 1,
+          "supply-chain": 3
+        }
+      }
+    },
+    {
+      "analyzer": "domain_model",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "anemic_ratio": 0.0,
+        "complex_methods": 0,
+        "domain_classes": 5
+      }
+    },
+    {
+      "analyzer": "holism",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "0ae370eaea9808eb6f74b052d1bb038677adffef",
+          "key": "iac",
+          "location": null,
+          "message": "Infrastructure as code: no infrastructure as code (Terraform, Bicep, Pulumi, Kubernetes/Helm manifests, compose files). An early-stage product (MVP) may defer this consciously; record that in an ADR and revisit once the product is validated.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "989f72da19928ac9a36c6abd698ffc4a14110fe1",
+          "key": "monitoring",
+          "location": null,
+          "message": "Monitoring/observability: no monitoring, tracing or logging configuration (OpenTelemetry, Prometheus, Sentry, Application Insights, logging config). An early-stage product (MVP) may defer this consciously; record that in an ADR and revisit once the product is validated.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "low",
+          "evidence": "",
+          "fingerprint": "3b93e7d6c4cd20aa9c18658f9e27fa31afb15ddc",
+          "key": "security_tooling",
+          "location": null,
+          "message": "Security tooling: no dependency-update bot or security scanner (Dependabot, Renovate, CodeQL, Semgrep, Bandit, gitleaks, Trivy ...); security checks belong in CI from day one. Organisation-level settings (e.g. default CodeQL setup) are invisible here, so confirm first.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "low",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "0cdf21e19680f52be86255b3d8002a95c1185885",
+          "key": "release",
+          "location": null,
+          "message": "Release configuration: no release configuration (release/deploy workflow, changelog, release tooling). An early-stage product (MVP) may defer this consciously; record that in an ADR and revisit once the product is validated.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        }
+      ],
+      "metrics": {
+        "areas": {
+          "adr": {
+            "evidence": [
+              "docs/adr (3 records)"
+            ],
+            "present": true
+          },
+          "ci": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "release analyzer: github-actions"
+            ],
+            "present": true
+          },
+          "docs": {
+            "evidence": [
+              "README.md",
+              "docs/adr/0001-modular-monolith.md",
+              "docs/adr/0002-module-facades-and-in-process-events.md",
+              "docs/adr/0003-schema-per-module.md"
+            ],
+            "present": true
+          },
+          "iac": {
+            "evidence": [],
+            "present": false
+          },
+          "monitoring": {
+            "evidence": [],
+            "present": false
+          },
+          "release": {
+            "evidence": [],
+            "present": false
+          },
+          "security_tooling": {
+            "evidence": [],
+            "present": false
+          },
+          "tests": {
+            "evidence": [
+              "12 test file(s), e.g. tests/e2e/test_lending_flow.py",
+              "tests_shape: 57 test case(s)"
+            ],
+            "present": true
+          }
+        }
+      }
+    },
+    {
+      "analyzer": "review",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "files": 59,
+        "languages": {
+          "markdown": 4,
+          "python": 48,
+          "sql": 5,
+          "toml": 1,
+          "yaml": 1
+        },
+        "order": [
+          "database",
+          "messaging",
+          "deployment",
+          "modules",
+          "release",
+          "tests_shape",
+          "history",
+          "security",
+          "domain_model",
+          "holism"
+        ],
+        "suppressed_by": {},
+        "timings_s": {
+          "database": 0.009,
+          "deployment": 0.001,
+          "domain_model": 0.019,
+          "history": 0.0,
+          "holism": 0.001,
+          "messaging": 0.103,
+          "modules": 0.02,
+          "release": 0.002,
+          "security": 0.035,
+          "tests_shape": 0.007
+        },
+        "truncated": false
+      }
+    }
+  ],
+  "root": "/tmp/pa-runs/review-modmonolith-py",
+  "schema_version": 1,
+  "stage": {
+    "answers_used": false,
+    "confidence": "medium",
+    "focus_driver": null,
+    "label": "Simplicity",
+    "missing_answers": [
+      "team_size",
+      "rps_trend",
+      "infra_cost_pct_revenue",
+      "hottest_module_traffic_share",
+      "complaints",
+      "regulation_changes"
+    ],
+    "module_reasons": {
+      "billing": [
+        "part of a dependency cycle",
+        "1 boundary violation(s)"
+      ],
+      "catalog": [
+        "no signal"
+      ],
+      "loans": [
+        "part of a dependency cycle"
+      ],
+      "notifications": [
+        "no signal"
+      ]
+    },
+    "next_actions": [
+      "Stay minimal: build for today's measured load and add no component without a present, evidenced problem.",
+      "Keep modules as folders with a schema per module; guard boundaries with architecture tests.",
+      "Record each decision in the decision log (`pa adr init` once, then `pa adr new`).",
+      "Watch behavioural entities for God-class growth.",
+      "Repository metrics are only proxies: answer team_size, rps_trend, infra_cost_pct_revenue, hottest_module_traffic_share, complaints, regulation_changes in a JSON file and re-run `pa stage --answers FILE.json`."
+    ],
+    "over_engineering": {
+      "evidence": [],
+      "level": "none",
+      "score": 0
+    },
+    "per_module": {
+      "billing": 2,
+      "catalog": 1,
+      "loans": 2,
+      "notifications": 1
+    },
+    "pressure": {
+      "complexity": 0,
+      "maintainability": 0.5,
+      "performance": 0
+    },
+    "record": {
+      "confidence": "medium",
+      "date": "2026-12-04",
+      "decisions": [
+        {
+          "area": "Deployment strategy",
+          "decision": "Keep a single deployment unit (modular monolith)",
+          "status": "proposed"
+        }
+      ],
+      "drivers": {
+        "complexity": {
+          "level": "low",
+          "trend": "unknown"
+        },
+        "maintainability": {
+          "level": "medium",
+          "trend": "unknown"
+        },
+        "performance": {
+          "level": "high",
+          "trend": "unknown"
+        }
+      },
+      "focus_driver": null,
+      "label": "Simplicity",
+      "module_shares": {},
+      "numbers": {
+        "infra_cost_share": null,
+        "rps_avg": null,
+        "rps_peak": null,
+        "team_size": null
+      },
+      "per_module": {
+        "billing": 2,
+        "catalog": 1,
+        "loans": 2,
+        "notifications": 1
+      },
+      "problems": [
+        {
+          "category": "code-structure",
+          "evidence": "repo",
+          "problem": "1 module dependency cycle(s): billing → loans"
+        }
+      ],
+      "rps": null,
+      "snapshot": {
+        "active_authors_90d": null,
+        "deployables": 0,
+        "hottest_module_traffic_share": null,
+        "infra_cost_pct_revenue": null,
+        "modules": 4,
+        "releases_per_month": null,
+        "rps_avg": null,
+        "rps_peak": null,
+        "team_size": null
+      },
+      "stage": 1,
+      "tie_break": "The stage follows the driver under the most pressure: performance → stage 3, maintainability from team or code organisation → stage 2, maintainability from business-rule complexity in one module → stage 4; equal pressure picks the lower stage (smallest next step). (plugin default)",
+      "what_changed": [
+        "baseline: deployment units 0, modules 4"
+      ]
+    },
+    "signals": [
+      {
+        "added": false,
+        "category": null,
+        "evidence": "single deployment unit",
+        "points_to_stage": 1,
+        "signal": "deployables",
+        "source": "repo",
+        "value": 0,
+        "weight": 1.0
+      },
+      {
+        "added": true,
+        "category": "Code structure",
+        "evidence": "1 module dependency cycle(s): billing → loans",
+        "points_to_stage": 2,
+        "signal": "cycles",
+        "source": "repo",
+        "value": 1,
+        "weight": 0.5
+      },
+      {
+        "added": false,
+        "category": null,
+        "evidence": "async events on an in-process bus (book stage-1 design: add outbox/inbox once lost events reach dozens a day)",
+        "points_to_stage": 1,
+        "signal": "in-process-bus",
+        "source": "repo",
+        "value": 5,
+        "weight": 1.0
+      }
+    ],
+    "stage": 1,
+    "tie_break": "The stage follows the driver under the most pressure: performance → stage 3, maintainability from team or code organisation → stage 2, maintainability from business-rule complexity in one module → stage 4; equal pressure picks the lower stage (smallest next step). (plugin default)",
+    "under_evolution": {
+      "evidence": [
+        "module dependency cycles"
+      ],
+      "level": "low",
+      "score": 0.2
+    },
+    "warnings": []
+  },
+  "summary": {
+    "by_severity": {
+      "high": 0,
+      "info": 8,
+      "low": 5,
+      "medium": 4
+    },
+    "by_step": {
+      "1": 4,
+      "4": 7,
+      "7": 2,
+      "8": 4
+    },
+    "errors": 1,
+    "suppressed": 0,
+    "total": 17
+  },
+  "suppressed": 0,
+  "version": "0.1.0"
+}

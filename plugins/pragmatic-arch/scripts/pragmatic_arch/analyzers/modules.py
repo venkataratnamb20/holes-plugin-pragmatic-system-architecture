@@ -9,14 +9,16 @@ Rules:
   non-public path, or uses another module's private (``_underscore``) Python name.
 * ``MOD-CYCLE`` (cyclic-dependency): modules that depend on each other. One finding per
   mutually dependent pair, or one per tangle without such a pair; anchored on the edge with
-  the fewest import statements (the cheapest one to invert). Without any module, Python
-  top-level units (``app.py``, ``billing.py``, packages) are checked instead.
+  the fewest import statements (the cheapest one to invert); the message names the size
+  of the strongly connected component ("in a cycle among N modules"). Without any module,
+  Python top-level units (``app.py``, ``billing.py``, packages) are checked instead.
 * ``MOD-UNDECLARED-DEP`` (undeclared-dependency): an edge outside ``allowed_deps``.
 * ``MOD-SELF-HTTP`` (sync-call-chain): module code calling the application's own HTTP
   endpoints (``localhost`` URLs or ``SELF_URL``/``APP_URL`` style settings). ``localhost``
   alone is ignored when two or more modules ship their own Dockerfile (separate processes).
 * ``MOD-GOD-MODULE`` (god-module, plugin default): one module holds more than
-  ``god_module_share`` of the production lines of three or more modules.
+  ``god_module_share`` of the production lines of three or more modules. Not reported
+  when the deadline cut the line count short (uncounted modules would read as empty).
 * ``MOD-TECHNICAL-LAYER-ROOT`` (tech-debt): folders organised by technical layer
   (controllers/services/repositories) instead of business modules.
 * ``MOD-DOMAIN-IN-BUILDING-BLOCKS`` (boundary-violation): types named after a module's
@@ -183,13 +185,14 @@ _CSPROJ = ".csproj"
 _VERSIONED: Mapping[str, re.Pattern[str]] = MappingProxyType(
     {
         "package.json": re.compile(r'"version"\s*:\s*"[^"]+"'),
-        "pyproject.toml": re.compile(r"(?m)^\s*version\s*=\s*[\"']"),
-        "setup.cfg": re.compile(r"(?m)^\s*version\s*=\s*\S"),
+        # ``[ \t]*``, not ``\s*``: ``^\s*`` spans newlines and is quadratic on blank lines.
+        "pyproject.toml": re.compile(r"(?m)^[ \t]*version[ \t]*=[ \t]*[\"']"),
+        "setup.cfg": re.compile(r"(?m)^[ \t]*version[ \t]*=[ \t]*\S"),
         "setup.py": re.compile(r"\bversion\s*=\s*[\"']"),
-        "cargo.toml": re.compile(r"(?m)^\s*version\s*=\s*\""),
+        "cargo.toml": re.compile(r"(?m)^[ \t]*version[ \t]*=[ \t]*\""),
         "pom.xml": re.compile(r"<version>\s*[^<\s]+\s*</version>"),
         # Go modules are versioned by tags; a go.mod makes the folder its own module.
-        "go.mod": re.compile(r"(?m)^\s*module\s+\S"),
+        "go.mod": re.compile(r"(?m)^[ \t]*module[ \t]+\S"),
         _CSPROJ: re.compile(r"<(PackageVersion|Version)>\s*[^<\s]+\s*</\1>"),
     }
 )
@@ -522,23 +525,24 @@ def _cycle_paths(graph: Graph) -> list[tuple[tuple[str, ...], frozenset[str]]]:
     Returns:
         ``(cycle nodes, strongly connected component)`` pairs, deterministic order.
     """
-    representative = {frozenset(c): c for c in cycles(graph) if len(c) > 1}
+    # Representatives are indexed by node: components are disjoint, so each node maps to
+    # at most one cycle (O(V) instead of scanning every cycle for every component).
+    representative = {node: c for c in cycles(graph) if len(c) > 1 for node in c}
     out: list[tuple[tuple[str, ...], frozenset[str]]] = []
     for component in strongly_connected_components(graph):
         if len(component) < 2:
             continue
-        members = sorted(component)
-        pairs = [
+        # Mutual pairs come from the edges (O(E)), not from every member pair (O(n^2)).
+        pairs = sorted(
             (a, b)
-            for i, a in enumerate(members)
-            for b in members[i + 1 :]
-            if b in graph.get(a, frozenset()) and a in graph.get(b, frozenset())
-        ]
+            for a in component
+            for b in graph.get(a, frozenset())
+            if a < b and b in component and a in graph.get(b, frozenset())
+        )
         if pairs:
             out.extend((pair, component) for pair in pairs)
         else:
-            cycle = next(c for nodes, c in representative.items() if nodes <= component)
-            out.append((cycle, component))
+            out.append((representative[min(component)], component))
     return sorted(out, key=lambda item: item[0])
 
 
@@ -564,12 +568,10 @@ def _cycle_findings(
         anchor = next((s for s in statements if not s.event), statements[0])
         chain = " -> ".join((*path, path[0]))
         message = (
-            f"{noun.capitalize()}s {', '.join(path)} depend on each other ({chain}); "
-            f"{source} -> {target} has the fewest imports ({len(edges[(source, target)])}) "
-            "and is the cheapest edge to invert."
+            f"{noun.capitalize()}s {', '.join(path)} depend on each other ({chain}) in a "
+            f"cycle among {len(component)} {noun}s; {source} -> {target} has the fewest "
+            f"imports ({len(edges[(source, target)])}) and is the cheapest edge to invert."
         )
-        if len(component) > len(path):
-            message += f" They belong to a tangle of {len(component)} {noun}s."
         big = len(path) > 2
         out.append(
             CYCLE.at(
@@ -1124,12 +1126,15 @@ def _run(snap: RepoSnapshot, cfg: Config, ctx: Context) -> AnalyzerResult:
                 findings += _self_http_findings(path, name, text, allow_localhost=allow_localhost)
         stats[name] = {"files": len(paths), "loc": loc}
     module_loc = {name: stat.get("loc", 0) for name, stat in stats.items()}
-    findings += _god_findings(
-        modules,
-        module_loc,
-        ANALYZER.threshold(cfg, GOD_SHARE),
-        ANALYZER.threshold(cfg, GOD_MIN_MODULES),
-    )
+    if not partial:
+        # Modules left uncounted at the deadline would read as 0 lines and make the
+        # counted ones look like god modules, so a partial count reports none.
+        findings += _god_findings(
+            modules,
+            module_loc,
+            ANALYZER.threshold(cfg, GOD_SHARE),
+            ANALYZER.threshold(cfg, GOD_MIN_MODULES),
+        )
     view = directory_view(snap)
     findings += _layer_findings(layered_dirs(view, modules))
     block_dirs = building_block_dirs(view, modules)

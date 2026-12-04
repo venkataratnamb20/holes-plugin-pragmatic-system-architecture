@@ -45,6 +45,7 @@ METHOD_CREDIT = (
     "Method: *Master Software Architecture: A Pragmatic Guide* by Maciej 'MJ' Jedrzejewski."
 )
 TOP_FINDINGS = 10
+SECURITY_STEP = 8
 _STEP_ORDER = (1, 2, 3, 4, 5, 6, 7, 8, 0)
 
 
@@ -336,6 +337,48 @@ def _journey_lines(journey: Mapping[str, object]) -> list[str]:
     return lines
 
 
+def top_findings(findings: Iterable[Finding], limit: int = TOP_FINDINGS) -> tuple[Finding, ...]:
+    """Pick the findings worth reading first, never dropping a HIGH security finding.
+
+    Plain triage order (:func:`~pragmatic_arch.core.model.priority_key`) ranks confidence
+    before path, so a medium-confidence HIGH security finding (an anonymous endpoint
+    dumping secrets) could fall behind ten high-confidence structural ones. Book Step 8
+    findings at HIGH severity are therefore always kept; the rest fill the remaining
+    slots, and the result stays in triage order.
+
+    Args:
+        findings: All findings.
+        limit: Number of slots (exceeded only when there are more HIGH security findings).
+
+    Returns:
+        The chosen findings in triage order.
+    """
+    ordered = sorted(findings, key=priority_key)
+    must = {
+        i for i, f in enumerate(ordered) if f.severity == Severity.HIGH and f.step == SECURITY_STEP
+    }
+    room = max(limit - len(must), 0)
+    rest = [i for i in range(len(ordered)) if i not in must][:room]
+    chosen = must.union(rest)
+    return tuple(f for i, f in enumerate(ordered) if i in chosen)
+
+
+def top_findings_lines(findings: Iterable[Finding]) -> list[str]:
+    """Render :func:`top_findings` as a numbered Markdown list.
+
+    Args:
+        findings: All findings.
+
+    Returns:
+        List lines, or a single "no findings" line.
+    """
+    return [
+        f"{i}. **{f.severity.value.upper()}** {_code(f.rule_id)} — {f.message}"
+        + (f" ({_code(format_location(f.location))})" if f.location else "")
+        for i, f in enumerate(top_findings(findings), 1)
+    ] or ["_No findings._"]
+
+
 def report_markdown(report: Report) -> str:
     """Render a full review report as Markdown.
 
@@ -365,13 +408,7 @@ def report_markdown(report: Report) -> str:
         lines += ["", "## Evolution stage", "", *_stage_lines(report.stage)]
     if report.journey is not None:
         lines += ["", "## Journey", "", *_journey_lines(report.journey)]
-    top = sorted(findings, key=priority_key)[:TOP_FINDINGS]
-    lines += ["", "## Top findings", ""]
-    lines += [
-        f"{i}. **{f.severity.value.upper()}** {_code(f.rule_id)} — {f.message}"
-        + (f" ({_code(format_location(f.location))})" if f.location else "")
-        for i, f in enumerate(top, 1)
-    ] or ["_No findings._"]
+    lines += ["", "## Top findings", "", *top_findings_lines(findings)]
     sections = [r for r in report.results if r.findings]
     if sections:
         lines += ["", "## Findings by analyzer"]

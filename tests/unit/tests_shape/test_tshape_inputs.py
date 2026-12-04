@@ -10,6 +10,7 @@ from pragmatic_arch.analyzers.tests_shape.classify import NO_HINTS
 from pragmatic_arch.analyzers.tests_shape.inputs import (
     _expand_braces,
     _relative_glob,
+    bulk_import_subject,
     collect_hints,
     deployable_units,
     doc_inputs,
@@ -187,3 +188,21 @@ def test_repo_age_years(fake_git: Callable[..., object]) -> None:
     assert round(age, 3) == 2.0
     future = repo_age_years(fake_git({"log": f"{int(now.timestamp()) + 99}"}), now)  # type: ignore[arg-type]
     assert future == 0.0
+
+
+def test_bulk_import_subject_names_a_root_commit_that_imported_existing_code(
+    fake_git: Callable[..., object],
+) -> None:
+    assert bulk_import_subject(None) is None
+    assert bulk_import_subject(fake_git({"log": GitError("no")})) is None  # type: ignore[arg-type]
+    assert bulk_import_subject(fake_git({"log": "Initial commit\n"})) is None  # type: ignore[arg-type]
+    for subject in (
+        "Import vetdesk from the old clinic server",
+        "Initial import",
+        "Migrated from SVN",
+        "Legacy code drop",
+        "Code moved from the monorepo",
+        "Ported from the PHP app",
+    ):
+        roots = fake_git({"log": f"Initial commit\n  {subject}  \n"})
+        assert bulk_import_subject(roots) == subject  # type: ignore[arg-type]

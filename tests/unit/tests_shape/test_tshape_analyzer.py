@@ -115,15 +115,29 @@ def test_inverted_pyramid_is_medium(make_snapshot: Snap, context: Context) -> No
     assert finding.message.startswith("12 E2E vs 2 integration vs 0 unit")
 
 
-def test_small_pure_e2e_suite_is_still_inverted(make_snapshot: Snap, context: Context) -> None:
+def test_small_pure_e2e_suite_is_too_few_to_judge_never_inverted(
+    make_snapshot: Snap, context: Context
+) -> None:
+    # Below the minimum sample the shape is insufficient-data (test-reviewer rule): no
+    # TST-INVERTED, only an INFO note that the suite has no unit or integration tests.
     result = _run(
         make_snapshot({"tests/test_app.py": '"""Smoke tests."""\n' + _py_tests(2)}), context
     )
     [finding] = result.findings
-    assert (finding.rule_id, finding.confidence) == ("TST-INVERTED", "medium")
-    assert finding.location is not None
-    assert finding.location.path == "tests/test_app.py"
+    assert (finding.rule_id, finding.category, finding.severity) == (
+        "TST-NONE", "missing-tests", Severity.INFO,
+    )  # fmt: skip
+    assert finding.location is None
+    assert finding.message == (
+        "Too few tests to judge the test shape: 2 E2E test cases and no unit or integration "
+        "tests (a shape needs at least 10 cases)."
+    )
     assert result.metrics["shape"] == "insufficient-data"
+
+
+def test_one_e2e_case_reads_in_the_singular(make_snapshot: Snap, context: Context) -> None:
+    [finding] = _run(make_snapshot({"tests/e2e/test_a.py": _py_tests(1)}), context).findings
+    assert finding.message.startswith("Too few tests to judge the test shape: 1 E2E test case ")
 
 
 def test_small_mixed_suite_is_not_judged(make_snapshot: Snap, context: Context) -> None:
@@ -161,6 +175,31 @@ def test_young_repo_gets_the_e2e_first_note(
     assert "under a year old" in finding.message
 
 
+def test_young_repo_started_by_a_bulk_import_is_not_new_code(
+    make_snapshot: Snap, context: Context, fake_git: Callable[..., object]
+) -> None:
+    root = int(context.now.timestamp()) - 3600
+    git = fake_git(
+        {
+            ("log", "--max-parents=0", "--format=%ct", "HEAD"): f"{root}\n",
+            ("log", "--max-parents=0", "--format=%s", "HEAD"): (
+                "Import vetdesk from the old clinic server\n"
+            ),
+        }
+    )
+    ctx = replace(context, git=git)  # type: ignore[arg-type]
+    result = _run(make_snapshot({"tests/e2e/test_a.py": _py_tests(12)}), ctx)
+    [finding] = result.findings
+    assert (finding.rule_id, finding.severity) == ("TST-INVERTED", Severity.MEDIUM)
+    assert "if this is new code" not in finding.message
+    assert "under a year old" not in finding.message
+    assert "so this is not new code" in finding.message
+    assert "bulk import of existing code ('Import vetdesk from the old clinic server')" in (
+        finding.message
+    )
+    assert result.metrics["profile"]["greenfield"] is False  # type: ignore[index]
+
+
 def test_hourglass_is_a_low_mismatch(make_snapshot: Snap, context: Context) -> None:
     snap = make_snapshot(
         {
@@ -173,6 +212,19 @@ def test_hourglass_is_a_low_mismatch(make_snapshot: Snap, context: Context) -> N
     assert _rules(result) == [("TST-SHAPE-MISMATCH", "low")]
     assert result.findings[0].key == "hourglass"
     assert result.findings[0].added is True
+
+
+def test_legacy_code_is_never_a_shape_mismatch(make_snapshot: Snap, context: Context) -> None:
+    block = render_block("testing", {"legacy": True, "critical_processes": []})
+    snap = make_snapshot(
+        {
+            "docs/architecture/testing.md": block,
+            "tests/unit/test_a.py": _py_tests(10),
+            "tests/integration/test_b.py": _py_tests(1),
+            "tests/e2e/test_c.py": _py_tests(9),
+        }
+    )
+    assert _run(snap, context).findings == ()
 
 
 def test_api_centric_unit_only_is_medium(make_snapshot: Snap, context: Context) -> None:

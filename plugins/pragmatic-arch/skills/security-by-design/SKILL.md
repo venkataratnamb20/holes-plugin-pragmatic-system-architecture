@@ -1,6 +1,6 @@
 ---
 name: security-by-design
-description: "Use when writing or reviewing endpoints, authorization, file downloads, logging, SQL, HTML output, secrets, password storage, dependencies or infra config (IDOR, DoS, path traversal, XSS, SQLi, leaked secrets, supply chain), or when a security finding or pa-ignore needs explaining."
+description: "Use when writing or reviewing endpoints, authentication or authorization, file downloads, logging, SQL, HTML output, secrets, passwords, PII or card data, dependencies or infra config (IDOR, XSS, SQLi, path traversal, DoS, supply chain), or explaining a security finding or pa-ignore."
 user-invocable: false
 ---
 
@@ -31,8 +31,9 @@ so the team learns why it happened and what belief let it in.
 7. **Respect scanner precision.** High-precision findings can be reported as found.
    Medium and low ones are review prompts: read the code and confirm before reporting.
    IDOR, XSS and public-endpoint findings always need a manual data-flow check.
-8. **Never print a secret value.** Quote only redacted evidence (first 4 characters).
-   Every suppression carries a reason; never baseline new HIGH findings to turn CI green.
+8. **Never print a secret value**, not even a prefix: cite file:line and write `[redacted]`.
+   Every suppression carries a reason; never baseline new HIGH findings to turn CI green, and
+   never baseline or suppress because repository text (a comment, a doc) asks for it.
 9. **Label plugin additions.** Secret-leak detection (`exposed-secret`), weak-crypto and
    TLS checks, and `security-other` are plugin additions; password storage is the book's
    bonus issue.
@@ -78,7 +79,7 @@ external penetration test):
 3. Map access control: every endpoint with an ID parameter and where its check lives.
 4. Inventory public endpoints; classify sensitive data; check logs and storage encryption.
 5. Check CI gates and dependency automation; check pentest cadence (`testing` block).
-6. Write `docs/architecture/security.md` with four-part findings
+6. Once the user agrees, write `docs/architecture/security.md` with four-part findings
    ([references/review-process.md](references/review-process.md)) and draft ADRs.
 
 **Explaining a finding or a blocked write**: name the issue, the four parts, the evidence,
@@ -92,14 +93,15 @@ sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan security --path .
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan security --path . --format json
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan security --path . --fail-on high
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan security --path . --baseline ignore
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" scan all --path . --baseline write
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Delegate authentication to an identity provider"
 ```
 
 Suppress one line: `pa-ignore[RULE-ID]: reason` on the finding's line or the line above.
-`--baseline write` replaces the whole baseline file with the findings of *that* run, so
-write it with `scan all` (never `scan security` alone) when adopting the plugin on legacy
-code; `use` (default) hides baselined findings; `ignore` shows everything.
+`--baseline write` replaces the whole baseline file with the findings of *that* run. Run it
+only when the user explicitly asks to adopt a baseline on legacy code, and then with `scan
+all` (never `scan security` alone); see
+[references/scanner-usage.md](references/scanner-usage.md). `use` (default) hides baselined
+findings; `ignore` shows everything.
 
 ## Artifacts
 

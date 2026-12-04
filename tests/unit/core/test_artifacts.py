@@ -121,3 +121,15 @@ def test_find_blocks_scans_docs_dir(make_repo: MakeRepo) -> None:
     assert found["domain"][0].path == "docs/architecture/domain/context-map.json"
     assert found["stage"][0].error is not None
     assert find_blocks(root, "docs/missing") == {}
+
+
+def test_find_blocks_ignores_docs_dirs_symlinked_out_of_the_repository(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "drivers.md").write_text(
+        '```pragmatic-arch drivers\n{"drivers": []}\n```\n', encoding="utf-8"
+    )
+    root = tmp_path / "repo"
+    (root / "docs").mkdir(parents=True)
+    (root / "docs" / "architecture").symlink_to(outside)
+    assert find_blocks(root, "docs/architecture") == {}

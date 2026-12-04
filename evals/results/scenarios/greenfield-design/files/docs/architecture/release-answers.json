@@ -1,0 +1,25 @@
+{
+  "notes": "YardLink, Step 5, before the MVP (2026-12-04). Skills are a draft from the brief; re-rate with the team in week 1.",
+  "instances": 2,
+  "sla": 99.9,
+  "users": 7200,
+  "time_zones": 1,
+  "off_hours_window": true,
+  "existing_infra": false,
+  "team_size": 5,
+  "skills": {
+    "basic": 5,
+    "blue-green": 2,
+    "rolling": 2,
+    "canary": 0,
+    "continuous-delivery": 2,
+    "continuous-deployment": 1
+  },
+  "compliance": true,
+  "risk_averse": true,
+  "db_changes": true,
+  "canary_business_gain": false,
+  "observability": false,
+  "deploys_per_month": 20,
+  "downtime_per_deploy_min": 5
+}

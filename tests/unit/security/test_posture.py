@@ -70,3 +70,77 @@ def test_kubernetes_and_cloudformation_count_as_iac() -> None:
     cfn = findings({**ci, "stack.yml": "AWSTemplateFormatVersion: '2010-09-09'\n"})
     assert "SEC-INFRA-015" in k8s
     assert "SEC-INFRA-015" in cfn
+
+
+def _supply_010(tree: dict[str, str]) -> Any:
+    found = findings(tree).get("SEC-SUPPLY-010", [])
+    return found[0] if found else None
+
+
+WORKFLOW = {
+    ".github/workflows/ci.yml": "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@v4\n"
+}
+
+
+def test_update_automation_counts_github_actions_and_is_low_without_runtime_dependencies() -> None:
+    from pragmatic_arch.core.model import Severity
+
+    no_runtime = {
+        "pyproject.toml": '[project]\nname = "x"\ndependencies = []\n\n[dependency-groups]\n'
+        'dev = ["pytest"]\n',
+        "requirements-dev.txt": "pytest\n",
+        "package.json": '{"devDependencies": {"eslint": "9"}}',
+        **WORKFLOW,
+    }
+    finding = _supply_010(no_runtime)
+    assert finding is not None
+    assert finding.severity == Severity.LOW
+    assert finding.evidence == "ecosystems: github-actions, npm, pip (no runtime dependencies)"
+    only_actions = _supply_010(dict(WORKFLOW))
+    assert only_actions is not None
+    assert only_actions.severity == Severity.LOW
+
+
+def test_update_automation_stays_medium_with_runtime_dependencies() -> None:
+    from pragmatic_arch.core.model import Severity
+
+    cases = [
+        {"requirements.txt": "flask==3\n", **WORKFLOW},
+        {"pyproject.toml": '[project]\ndependencies = [\n  "flask>=3",\n]\n'},
+        {"pyproject.toml": '[tool.poetry.dependencies]\npython = "^3.12"\nflask = "^3"\n'},
+        {"pyproject.toml": '[project]\ndependencies = ["flask"]  # web\n'},
+        {"package.json": '{"dependencies": {"a": "1"}}'},
+        {"package.json": "{not json"},
+        {"go.mod": "module x\n\nrequire github.com/a/b v1.0.0\n"},
+        {"pom.xml": "<project/>"},
+    ]
+    for tree in cases:
+        finding = _supply_010(tree)
+        assert finding is not None, tree
+        assert finding.severity == Severity.MEDIUM, tree
+    poetry_python_only = {"pyproject.toml": '[tool.poetry.dependencies]\npython = "^3.12"\n'}
+    assert _supply_010(poetry_python_only).severity == Severity.LOW
+    empty_list = {"pyproject.toml": "[project]\ndependencies = [\n  # none yet\n]\n[x]\n"}
+    assert _supply_010(empty_list).severity == Severity.LOW
+    tool_only = {"pyproject.toml": "[tool.ruff]\nline-length = 100\n", "go.mod": "module x\n"}
+    assert _supply_010(tool_only).severity == Severity.LOW
+
+
+def test_dependabot_without_github_actions_misses_that_ecosystem() -> None:
+    tree = {
+        "requirements.txt": "x==1\n",
+        ".github/dependabot.yml": "updates:\n  - package-ecosystem: pip\n",
+        **WORKFLOW,
+    }
+    found = findings(tree).get("SEC-SUPPLY-011", [])
+    assert [f.evidence for f in found] == ["missing: github-actions"]
+
+
+def test_posture_regexes_stay_linear_on_blank_lines() -> None:
+    import time
+
+    blank = "\n" * 60_000
+    tree = {".gitignore": blank + "node_modules\n", ".env": blank + "X\n"}
+    started = time.perf_counter()
+    posture_findings(snapshot_from_texts(tree), None)
+    assert time.perf_counter() - started < 1.0

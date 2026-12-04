@@ -12,7 +12,7 @@ reasoning.
 Every handler is a shell-form command:
 
 ```text
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" hook <event> [label]
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" hook <event>
 ```
 
 1. The POSIX launcher `scripts/pa` looks for Python 3.10+ (`$PRAGMATIC_ARCH_PYTHON`,
@@ -34,9 +34,9 @@ Windows without Git Bash) the tool call proceeds.
 
 | Hook | Event and matcher | Runs where | Profiles | Behaviour | Output |
 |---|---|---|---|---|---|
-| `pre-write` | PreToolUse `Write\|Edit\|MultiEdit` | every project | minimal, standard, strict | Scans only the **new** text (`content`, `new_string`, `edits[].new_string`) with high-precision rules. `security_block: secrets` (default) denies secret material; `high` (strict) also denies HIGH-severity findings; `off` never denies. Files over the scan cap are skipped. | `permissionDecision: deny` with the rule, remedy and `pa-ignore` syntax |
-| `pre-bash` | PreToolUse `Bash`, with `if` filters `Bash(git add *)`, `Bash(curl *)`, `Bash(wget *)`, `Bash(terraform *)`, `Bash(pip *)` so Python starts only for those | every project | minimal, standard, strict | Denies staging secret files (`.env`, `*.pem`, `id_rsa`, `*.key`); asks before `curl`/`wget` piped to a shell, `terraform apply -auto-approve` and `pip install --trusted-host`. | `permissionDecision: deny` or `ask` |
-| `session-start` | SessionStart `startup\|clear\|compact` | opted-in | standard, strict | Facts only, no analyzer runs: evolution stage, open HIGH findings and their age from the cached review (dropped after 30 days), ADR count and the latest titles, the next journey step. Also prunes hook state older than 7 days. | `additionalContext`, ≤ 800 chars |
+| `pre-write` | PreToolUse `Write\|Edit\|MultiEdit` | every project | minimal, standard, strict | Scans only the **new** text (`content`, `new_string`, `edits[].new_string`) with high-precision rules. `security_block: secrets` (default) denies secret material; `high` (strict) also denies HIGH-severity findings; `off` never denies. New text over 200 KiB is not scanned. Under an organisation policy, secret findings and locked rules cannot be suppressed by `pa-ignore`, `ignore_paths` or `disabled_rules`. | `permissionDecision: deny` with the rule and remedy; the `pa-ignore` syntax only when no policy applies |
+| `pre-bash` | PreToolUse `Bash` (every command, no `if` filter) | every project | minimal, standard, strict | Commands mentioning none of `git`, `curl`, `wget`, `terraform`, `tofu`, `terragrunt`, `pip` return at once. The rest are split into simple commands (through `&&`, `;`, pipes, `sudo`, `env`, `timeout`, `xargs`, `sh -c`, `eval`): denies staging secret files (`.env`, `.envrc`, `*.pem`, `*.key` except translation or Keynote files, `*.p12`, `*.jks`, `credentials.json`, `.npmrc`, `*.tfstate`, `id_rsa`...); asks before `curl`/`wget` piped to a shell, `terraform`/`tofu apply -auto-approve` and `pip`/`pip3`/`python -m pip`/`uv pip install --trusted-host`. | `permissionDecision: deny` or `ask` |
+| `session-start` | SessionStart `startup\|clear\|compact` | opted-in | standard, strict | Facts only, no analyzer runs: evolution stage, open HIGH findings and their age from the cached review (dropped after 30 days), ADR count and the latest titles, the next journey step. Repository names (paths, ADR titles) are quoted, stripped to `[A-Za-z0-9 ._/-]` and capped at 40 characters. Also prunes hook state older than 7 days. | `additionalContext`, ≤ 800 chars |
 | `user-prompt` | UserPromptSubmit | opted-in | standard, strict | When a prompt pairs a decision verb ("should we", "add", "adopt", "introduce", "move to", "split") with an architecture topic (microservices, broker, cache, Kubernetes, rewrite, event sourcing/CQRS, scaling), adds a pragmatism note naming the skill and command to use. Skips prompts starting with `/`; once per topic per session; never echoes the prompt. | `additionalContext`, ≤ 400 chars |
 | `post-write` | PostToolUse `Write\|Edit\|MultiEdit` | opted-in | standard, strict | Checks the edited file only: security findings (HIGH/MEDIUM; strict adds LOW-precision rules), module-boundary violations when `modules` are **declared** in config (same module map and default public surface as `pa review`), risky migrations, new infrastructure in compose/k8s/Terraform/package manifests (ADR reminder), Event Storming boards (`*.board.md`) and domain stories (`*.story.md`) through the `pa board lint` rules, test pitfalls (strict). | `additionalContext`, ≤ 3 findings and ≤ 600 chars per edit; `decision: block` for boundaries when `boundary: block` |
 | `stop` | Stop | opted-in | standard, strict | If the session made architecture-relevant changes and wrote no new ADR, reminds you once to record one. Checks `stop_hook_active`; never blocks. | `systemMessage` (shown to you) |
@@ -95,6 +95,8 @@ security hooks fall back to safe defaults.
 | SessionStart context | ≤ 800 chars, findings ≤ 30 days old |
 | Prompt nudge | ≤ 400 chars, once per topic per session |
 | Post-write | ≤ 3 HIGH/MEDIUM findings, ≤ 600 chars per edit, no fingerprint repeated in a session; after 8 notes one "N more suppressed — run /pragmatic-arch:review" line, then silence |
+| Regex work | texts over 200 KiB are skipped by `pre-write` and `post-write` |
+| Repository names in output | quoted, `[A-Za-z0-9 ._/-]` only, ≤ 40 chars each; workshop-lint messages (they quote board text) are omitted |
 | Stop | one reminder per session |
 | Session state | append-only JSONL in `<plugin home>/state/` (`$PRAGMATIC_ARCH_HOME` or the OS per-user data directory, see [configuration.md](configuration.md#plugin-home)), pruned after 7 days |
 
@@ -107,7 +109,7 @@ security hooks fall back to safe defaults.
 | Off for one project | `.pragmatic-arch.json`: `{"hooks": {"enabled": false}}` (security hooks keep running when an organisation policy exists) |
 | No prompt nudges / no ADR reminder | `{"hooks": {"prompt_nudges": false}}` / `{"hooks": {"reminders": false}}` |
 | Never block on boundaries | `{"hooks": {"boundary": "warn"}}` or `"off"` |
-| Ignore one finding | `pa-ignore[RULE-ID]: reason` on the line or the line above |
+| Ignore one finding | `pa-ignore[RULE-ID]: reason` on the line or the line above (not for rules locked by an organisation policy, nor for secrets in `pre-write` while a policy applies) |
 | Disable the plugin entirely | `/plugin disable pragmatic-arch` |
 | All hooks of every plugin | Claude Code setting `"disableAllHooks": true` |
 
@@ -126,3 +128,11 @@ security hooks fall back to safe defaults.
 
 - `make hooks-smoke` (or `python .github/scripts/hook_smoke.py`) feeds every event a realistic
   payload through the real launcher and checks exit 0, the JSON shape and the time budget.
+
+## What `pre-bash` does not see
+
+The guard reads the command text only. It cannot know what `git add -A`, `git add .`, a glob,
+a variable or `xargs` input expands to, so staging a secret that way is not stopped even when
+a tracked-secret candidate (`.env`, a key file) sits in the working tree; keep such files in
+`.gitignore`. Obfuscated or encoded commands and nesting deeper than three `sh -c`/`eval`
+levels are not inspected either.

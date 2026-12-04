@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,7 @@ from types import MappingProxyType
 from typing import Literal, cast
 
 from pragmatic_arch.core.errors import ConfigError
+from pragmatic_arch.core.fs import MAX_CONFIG_BYTES, read_small_file
 from pragmatic_arch.core.policy import apply_policy, load_policy
 
 CONFIG_FILENAME = ".pragmatic-arch.json"
@@ -101,9 +103,11 @@ __all__ = [
     "ModuleSpec",
     "SecurityBlock",
     "config_to_dict",
+    "decode_json",
     "default_config",
     "load_config",
     "parse_config",
+    "repo_relative_dir",
     "resolve_adr_dir",
 ]
 
@@ -171,7 +175,8 @@ class Config:
         hooks: Hook settings.
         warnings: Non-fatal problems such as unknown keys or policy adjustments.
         locked_rules: Rule ids (``fnmatch`` patterns allowed) that an organisation
-            policy forbids disabling; they win over ``disabled_rules``.
+            policy forbids suppressing: they win over ``disabled_rules``, inline
+            markers, ``ignore_paths`` and the baseline.
         policy_source: Path of the applied organisation policy, if any.
     """
 
@@ -185,6 +190,15 @@ class Config:
     warnings: tuple[str, ...] = ()
     locked_rules: frozenset[str] = frozenset()
     policy_source: str | None = None
+
+    @property
+    def governed(self) -> bool:
+        """Tell whether an organisation policy applies (stricter suppression rules).
+
+        Returns:
+            ``True`` once :func:`~pragmatic_arch.core.policy.apply_policy` applied a policy.
+        """
+        return self.policy_source is not None
 
     def module(self, name: str) -> ModuleSpec | None:
         """Look up a declared module by name.
@@ -350,13 +364,14 @@ def _number(value: object, key: str) -> float:
     Raises:
         ConfigError: When the value is not a finite non-negative number.
     """
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
         raise ConfigError(f"{key}: expected a non-negative number")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:  # a 400-digit JSON integer cannot become a float
+        finite = False
+    if not finite:
+        raise ConfigError(f"{key}: expected a finite non-negative number")
     return value
 
 
@@ -488,6 +503,33 @@ def _hooks(value: object) -> tuple[HookSettings, list[str]]:
     return settings, _unknown(data, known, "hooks.")
 
 
+_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+def repo_relative_dir(value: str, key: str) -> str:
+    """Normalise a directory that must stay inside the repository.
+
+    The configuration comes from the (untrusted) repository, and ``pa adr new`` writes
+    into these directories, so absolute paths, drive letters, ``~`` and ``..`` segments
+    are refused outright (symlinks are checked where the directory is used).
+
+    Args:
+        value: Directory as written by the user.
+        key: Key path (or option name) used in error messages.
+
+    Returns:
+        The normalised relative directory.
+
+    Raises:
+        ConfigError: When the directory could leave the repository.
+    """
+    cleaned = _clean_path(value)
+    escapes = cleaned.startswith(("/", "~")) or _DRIVE.match(cleaned) is not None
+    if escapes or ".." in cleaned.split("/"):
+        raise ConfigError(f"{key}: must be a relative path inside the repository")
+    return cleaned
+
+
 def _optional_dir(value: object) -> str | None:
     """Validate ``adr_dir`` (string or null).
 
@@ -498,13 +540,14 @@ def _optional_dir(value: object) -> str | None:
         The normalised directory or ``None``.
 
     Raises:
-        ConfigError: When the value is neither a non-empty string nor null.
+        ConfigError: When the value is neither a non-empty string nor null, or leaves
+            the repository.
     """
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
         raise ConfigError("adr_dir: expected a non-empty string or null")
-    return _clean_path(value)
+    return repo_relative_dir(value, "adr_dir")
 
 
 def parse_config(data: object) -> Config:
@@ -523,7 +566,9 @@ def parse_config(data: object) -> Config:
         raise ConfigError("top level: expected a JSON object")
     hooks, hook_warnings = _hooks(data.get("hooks", {}))
     return Config(
-        docs_dir=_clean_path(_string(data.get("docs_dir", DEFAULT_DOCS_DIR), "docs_dir")),
+        docs_dir=repo_relative_dir(
+            _string(data.get("docs_dir", DEFAULT_DOCS_DIR), "docs_dir"), "docs_dir"
+        ),
         adr_dir=_optional_dir(data.get("adr_dir")),
         modules=_modules(data.get("modules", [])),
         ignore_paths=_globs(data.get("ignore_paths", []), "ignore_paths"),
@@ -534,29 +579,60 @@ def parse_config(data: object) -> Config:
     )
 
 
-def _read_project_config(path: Path) -> Config:
+def decode_json(data: bytes, source: str | None = None) -> object:
+    """Decode UTF-8 (optionally BOM-prefixed) JSON, mapping every failure to ConfigError.
+
+    Hooks treat only :class:`ConfigError` as "invalid config, use safe defaults"; any
+    other exception would make them fail open, so decoding errors, absurd nesting
+    (``RecursionError``) and over-long integers are all converted here.
+
+    Args:
+        data: Raw file content.
+        source: File path for error messages.
+
+    Returns:
+        The decoded JSON value.
+
+    Raises:
+        ConfigError: When the bytes are not UTF-8 or not JSON.
+    """
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ConfigError("not UTF-8 text", source) from exc
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        reason = f"invalid JSON at line {exc.lineno} column {exc.colno}: {exc.msg}"
+        raise ConfigError(reason, source) from exc
+    except RecursionError as exc:
+        raise ConfigError("invalid JSON: nested too deeply", source) from exc
+    except ValueError as exc:  # e.g. integers beyond the interpreter's digit limit
+        raise ConfigError(f"invalid JSON: {exc}", source) from exc
+
+
+def _read_project_config(path: Path, root: Path) -> Config | None:
     """Read and validate one ``.pragmatic-arch.json`` file.
 
     Args:
-        path: Config file path (must exist).
+        path: Config file path.
+        root: Repository root (a symlinked config must stay inside it).
 
     Returns:
-        The validated configuration.
+        The validated configuration, or ``None`` when the file does not exist.
 
     Raises:
-        ConfigError: When the file is unreadable, not JSON, or invalid.
+        ConfigError: When the file is unsafe (FIFO, device, oversized, symlink out of the
+            repository), unreadable, not JSON, or invalid.
     """
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        data = read_small_file(path, max_bytes=MAX_CONFIG_BYTES, root=root)
+    except FileNotFoundError:
+        return None
     except OSError as exc:
         raise ConfigError(f"cannot read file ({exc.strerror or exc})", str(path)) from exc
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        reason = f"invalid JSON at line {exc.lineno} column {exc.colno}: {exc.msg}"
-        raise ConfigError(reason, str(path)) from exc
-    try:
-        return parse_config(data)
+        return parse_config(decode_json(data, str(path)))
     except ConfigError as exc:
         raise ConfigError(exc.reason, str(path)) from exc
 
@@ -577,8 +653,8 @@ def load_config(root: Path, env: Mapping[str, str] | None = None) -> Config:
         ConfigError: When the config or policy file cannot be read, is not valid JSON,
             or is invalid; the message starts with the offending file path.
     """
-    path = Path(root) / CONFIG_FILENAME
-    cfg = _read_project_config(path) if path.exists() else default_config()
+    base = Path(root)
+    cfg = _read_project_config(base / CONFIG_FILENAME, base) or default_config()
     return apply_policy(cfg, load_policy(os.environ if env is None else env))
 
 

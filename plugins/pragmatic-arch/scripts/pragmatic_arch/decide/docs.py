@@ -104,6 +104,12 @@ QUESTIONS: Mapping[str, str] = MappingProxyType(
         "observability": "Can you compare versions on errors, latency, usage and feedback?",
         "deploys_per_month": "How many production deploys per month are planned?",
         "downtime_per_deploy_min": "How many minutes of downtime does one basic deploy take?",
+        "platform": "Where does production run (kubernetes, ecs and app-service roll "
+        "instances out natively; otherwise vm or paas-single)?",
+        "operating_window": "Does the SLA cover only business hours, and if so how many "
+        "hours a day and days a week (hours_per_day, days_per_week)?",
+        "deploy_outside_window": "Do basic deploys run outside the SLA's operating window "
+        "(e.g. at night)?",
     }
 )
 """What to ask the user for each answer key."""

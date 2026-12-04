@@ -100,7 +100,8 @@ Testing: open · Release: open · Teams: attended · Security: partial
 ## Field notes
 
 - `measure` is `null` for FRs and for constraints without a number; every QA except a
-  deliberately deprioritised one should have a measure.
+  deliberately deprioritised one should have a measure. `drivers lint` reports such a QA
+  (`key: false`, or a status/priority/note saying deprioritised or low) at INFO only.
 - `key: true` marks the handful of drivers that will decide Steps 4 and 5; a budget or
   deadline constraint can be key.
 - Extra keys (`source`, `priority`, `couples_with`, `status`) are allowed in each entry.

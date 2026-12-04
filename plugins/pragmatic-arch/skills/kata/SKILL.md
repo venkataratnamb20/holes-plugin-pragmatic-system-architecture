@@ -54,8 +54,10 @@ the `kata-grader` agent score the answer, and coach.
    contains: the case id; the absolute paths
    `${CLAUDE_SKILL_DIR}/references/case-N.md` and
    `${CLAUDE_SKILL_DIR}/references/rubric.md` (tell it to read both); the user's full answer
-   verbatim; the `pa` outputs. Ask for the rubric's output format, ≤ 400 words. If the
-   agent is unavailable, grade in the main thread with the same rubric.
+   verbatim; the `pa` outputs. Ask for the rubric's "Grader output format". Grading several
+   answers? Send them in one call so the agent can check their order; if they were graded in
+   separate runs, do that order check yourself. If the agent is unavailable, grade in the
+   main thread with the same rubric.
 6. **Feedback**: show the score table and total; two or three strengths; each missed
    must-hit hot spot as a question the user can still answer; the single most valuable
    improvement; and which plugin skill teaches it (e.g. `capacity-and-sla`,
@@ -76,7 +78,9 @@ sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" sla downtime --availability 99.9
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" economics component-share --component-monthly 3000 --running-monthly 20000
 ```
 
-`capacity rps` prints the average, the peak and the 3× check; quote all three.
+`capacity rps` prints the average, the peak and the 3× check; quote all three. Without
+`--peak-share`/`--peak-hours` or `--peak-factor` the peak equals the average: add the user's
+peak assumption, or say plainly that no peak was computed.
 
 ## Read when…
 
@@ -86,7 +90,7 @@ sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" economics component-share --component-mont
   company, hundreds of millions of users, timelines, comments, reactions).
 - [references/case-3.md](references/case-3.md): event ticketing (own platform replacing a
   vendor, 100k RPS sale peaks, strict running-cost cap).
-- [references/rubric.md](references/rubric.md): the 100-point rubric, caps, must-hit hot
-  spots per case, grader output format.
+- [references/rubric.md](references/rubric.md): the 100-point rubric (integer element
+  checklists, hot-spot deductions, caps) and the only grader output format.
 
 Method: *Master Software Architecture* by Maciej 'MJ' Jedrzejewski.

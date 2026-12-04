@@ -1,6 +1,6 @@
 ---
 name: engineering-practices
-description: "Use when discussing delivery performance or team process: DORA metrics, lead time, deploy frequency, vertical slices, knowledge silos, developer carousels, or tracking and budgeting technical debt. DORA proxies via `pa scan history`."
+description: "Use when discussing delivery performance or team process: DORA metrics, lead time, deploy frequency, vertical slices, knowledge silos or bus factor, developer carousels, onboarding, or tracking and budgeting technical debt."
 user-invocable: false
 ---
 

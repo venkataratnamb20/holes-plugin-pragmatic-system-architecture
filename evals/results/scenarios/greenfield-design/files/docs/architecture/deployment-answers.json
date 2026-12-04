@@ -1,0 +1,42 @@
+{
+  "notes": "YardLink, Step 4, greenfield before the MVP (2026-12-04). Evidence: BRIEF.md, environment.md (pa capacity / pa sla runs), context-map.json.",
+  "factors": {
+    "MS1": {"score": 0, "evidence": "forecast only (founder's guesses): 3.17 RPS average, 22.22 RPS spring Monday peak in year 1; no legacy load"},
+    "MS2": {"score": 0, "evidence": "year-1 peak fits 2 instances, year-3 peak 13 instances of one stateless unit (pa capacity instances); no cost pressure"},
+    "MS3": {"score": 0, "evidence": "greenfield, no change history"},
+    "MS4": {"score": 0, "evidence": "no traffic data per module; search/booking dominate but they are the same business flow"},
+    "MS5": {"score": 0, "evidence": "card data stays at PayRail via hosted fields (BC-9), so no PCI tier; all modules share the GDPR tier"},
+    "MS6": {"score": 0, "evidence": "one team: CTO + 4 engineers; 15 engineers expected only by end of year 2"}
+  },
+  "counter_forces": {
+    "MM1": {"score": 2, "evidence": "domain map is a hypothesis from the brief; no workshop yet; hot spots HS-1, HS-5, HS-6 open"},
+    "MM2": {"score": 2, "evidence": "7,200 users, 22.22 RPS peak in year 1, short request/response operations"},
+    "MM3": {"score": 2, "evidence": "single team of 5 developers"},
+    "MM4": {"score": 2, "evidence": "Kubernetes 0/5, AWS 1/5 in the draft competency matrix; nobody has run microservices or a broker in production"},
+    "MM5": {"score": 2, "evidence": "no infrastructure team; freelance DevOps 2 days a week"},
+    "MM6": {"score": 2, "evidence": "fixed trade-fair date in 30 weeks for a full marketplace (14 FRs, 6 integrations); missing it costs a year"},
+    "MM7": {"score": 2, "evidence": "EUR 6,000 per month cap after credits; 20 months runway"}
+  },
+  "heavy_operations": false,
+  "readiness": {
+    "RG1": {"pass": false, "evidence": "no central logs, metrics or traces yet"},
+    "RG2": {"pass": false, "evidence": "prototype calls six providers synchronously with no timeouts or fallbacks"},
+    "RG3": {"pass": false, "evidence": "no broker"},
+    "RG4": {"pass": false, "evidence": "no outbox, inbox or dead-letter queue"},
+    "RG5": {"pass": false, "evidence": "no API gateway"},
+    "RG6": {"pass": false, "evidence": "prototype has one PostgreSQL instance on a PaaS"},
+    "RG7": {"pass": false, "evidence": "distribution skills below the majority rule"},
+    "RG8": {"pass": false, "evidence": "infra_team = none"}
+  },
+  "modules": [
+    {"name": "booking", "factors": {}, "chatty_with": ["fleet-catalogue", "telematics"]},
+    {"name": "fleet-catalogue", "factors": {}, "chatty_with": ["booking"]},
+    {"name": "telematics", "factors": {}, "chatty_with": ["booking"]},
+    {"name": "delivery", "factors": {}, "chatty_with": []},
+    {"name": "inspection", "factors": {}, "chatty_with": []},
+    {"name": "billing", "factors": {}, "chatty_with": []},
+    {"name": "accounts", "factors": {}, "chatty_with": []},
+    {"name": "payments", "factors": {}, "chatty_with": []},
+    {"name": "notifications", "factors": {}, "chatty_with": []}
+  ]
+}

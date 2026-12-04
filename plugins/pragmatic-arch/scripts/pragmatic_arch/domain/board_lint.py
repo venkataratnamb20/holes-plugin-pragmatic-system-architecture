@@ -122,8 +122,11 @@ _NOTE = re.compile(r"^(RM|HS|CM|AG|E|C|A|P|X|N|R)\s*:\s*(.*)$", re.IGNORECASE)
 _BULLET = re.compile(r"^\s*(?:[-*+]\s+)?")
 _LANE = re.compile(r"^(?:swim\s*)?lane\b\s*:?\s*(.*)$", re.IGNORECASE)
 _META = re.compile(r"^(level|state)\s*:\s*(.+)$", re.IGNORECASE)
+# ``(?<!\s)`` starts the leading space at the run's first character (the leftmost match
+# anyway); without it every suffix of a long whitespace run is re-scanned (quadratic).
 _PIVOTAL = re.compile(
-    r"\s*[\[(]\s*(?:p|pivotal)\s*[\])]\s*$|^\s*[\[(]\s*(?:p|pivotal)\s*[\])]\s*", re.IGNORECASE
+    r"(?<!\s)\s*[\[(]\s*(?:p|pivotal)\s*[\])]\s*$|^\s*[\[(]\s*(?:p|pivotal)\s*[\])]\s*",
+    re.IGNORECASE,
 )
 _RESOLVED = re.compile(
     r"^(?:\[\s*x\s*\]|\[\s*(?:resolved|done)\s*\]|\(\s*(?:resolved|done)\s*\)|[✓✔])\s*",

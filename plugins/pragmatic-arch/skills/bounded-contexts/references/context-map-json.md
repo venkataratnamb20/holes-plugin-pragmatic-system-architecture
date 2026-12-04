@@ -1,7 +1,7 @@
 # `context-map.json`: schema, validation, rendering, hand-off
 
 `docs/architecture/domain/context-map.json` is the project's single machine-readable
-`domain` block (SPEC v1.1 §D). Discovery writes `processes`; this skill writes the rest.
+`domain` block (see the artifact contract). Discovery writes `processes`; this skill writes the rest.
 Later steps read it: testing (critical processes), modules (contexts, complexity, allowed
 dependencies), deployment and stage. Keep everything in this one file; never add a second
 `domain` block elsewhere.
@@ -12,7 +12,7 @@ Required top-level keys: `processes`, `subdomains`, `contexts`, `relations` (lis
 is allowed while work is in progress). Optional: `external_systems`. Every entry has a
 unique `name`.
 
-| Section | Keys (★ = required for the §D contract) | Values |
+| Section | Keys (★ = required by the artifact contract) | Values |
 |---|---|---|
 | `processes[]` | ★`name`, ★`criticality` | `critical` \| `normal` |
 | `subdomains[]` | ★`name`, ★`classification`, ★`decision`, `chart` | `core` \| `supporting` \| `generic`; `build` \| `buy` \| `outsource` |

@@ -1,6 +1,6 @@
 ---
 name: environment-assessment
-description: "Use when the user describes team size or skills, ops/platform team, existing cloud or on-prem setup, budget, deadline or compliance region, or asks 'what can our team realistically run?'. Runs the environment questionnaire; writes docs/architecture/environment.md."
+description: "Use when the user describes who builds and runs the system: team size or skills, ops/platform team, existing cloud or on-prem setup, budget, deadline, regulated industry or data residency, or asks 'what can our team realistically run?'."
 user-invocable: false
 ---
 
@@ -62,8 +62,9 @@ and expectations (including regulation). The result is `environment.md` with one
 8. **Deadline**: MVP in weeks or a release in a year; temporary-solution agreement if needed.
 9. **Expectations**: per group (customers, stakeholders, managers, product, engineers) and per
    region; derive regulatory, hosting and portability requirements.
-10. **Write** `environment.md` with the implications table and the block; hand the implications
-   to Step 4 (re-classify into drivers, pick key drivers) and Step 5 (time zones, skills).
+10. **Write**, once the user agrees, `environment.md` with the implications table and the
+    block; hand the implications to Step 4 (re-classify into drivers, pick key drivers) and
+    Step 5 (time zones, skills).
 
 ## CLI calls
 

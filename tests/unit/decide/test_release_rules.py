@@ -223,6 +223,156 @@ def test_practices_and_evolution_paths_per_recommendation() -> None:
     assert "compliance" in blocked
 
 
+# --------------------------------------------------------------------------- operating window
+
+# Business-hours SLA: Monday-Saturday 06:00-20:00 = 14 h x 6 days = half the calendar.
+SHOP_WINDOW = {"hours_per_day": 14, "days_per_week": 6}
+
+
+def test_operating_window_scopes_the_budget() -> None:
+    advice = _evaluate({"sla": 99.9, "operating_window": SHOP_WINDOW})
+    budget = advice.downtime_budget
+    assert budget is not None
+    assert budget.year_seconds == pytest.approx(15_768.0)  # half of the 24/7 31,536 s
+    assert budget.window == "14 h a day, 6 days a week (50% of the calendar)"
+    assert budget.deploys_outside_window is False
+    plain = _evaluate({"sla": 99.9}).downtime_budget
+    assert plain is not None
+    assert plain.window is None
+
+
+def test_deploys_outside_the_window_do_not_consume_the_budget() -> None:
+    # The greenfield case: 20 basic deploys of 5 min a month against a 99.9% business-hours SLA.
+    answers = {
+        "sla": 99.9,
+        "instances": 2,
+        "operating_window": SHOP_WINDOW,
+        "deploys_per_month": 20,
+        "downtime_per_deploy_min": 5,
+    }
+    inside = _evaluate(answers)
+    assert inside.downtime_budget is not None
+    assert inside.downtime_budget.fits is False
+    assert {"strict-sla", "downtime-budget"} <= _rules(_option(inside, "basic"))
+    outside = _evaluate({**answers, "deploy_outside_window": True})
+    budget = outside.downtime_budget
+    assert budget is not None
+    assert (budget.deploy_seconds, budget.used_pct, budget.fits) == (0.0, 0.0, True)
+    assert budget.deploys_outside_window is True
+    basic = _option(outside, "basic")
+    assert basic.allowed
+    assert outside.recommended == "basic"
+    assert any("acceptable" in r.text for r in basic.fits)  # off-hours window implied
+    assert any("overruns" in c.text for c in basic.cautions)
+    assert "deploy_outside_window" not in outside.unanswered
+    assert "off_hours_window" not in outside.unanswered
+    # Overrunning the 10 h nightly gap: the excess counts again.
+    long = _evaluate({**answers, "deploy_outside_window": True, "downtime_per_deploy_min": 660})
+    assert long.downtime_budget is not None
+    assert long.downtime_budget.deploy_seconds == pytest.approx(20 * 12 * 60 * 60.0)
+
+
+def test_unanswered_window_questions_depend_on_the_window() -> None:
+    assert "operating_window" in _evaluate({}).unanswered
+    assert "deploy_outside_window" not in _evaluate({}).unanswered
+    windowed = _evaluate({"operating_window": SHOP_WINDOW})
+    assert "deploy_outside_window" in windowed.unanswered
+    assert "operating_window" not in windowed.unanswered
+
+
+@pytest.mark.parametrize(
+    ("answers", "fragment"),
+    [
+        ({"deploy_outside_window": True}, "deploy_outside_window needs an operating_window"),
+        (
+            {"deploy_outside_window": True, "operating_window": {"hours_per_day": 24}},
+            "deploy_outside_window needs an operating_window",
+        ),
+        (
+            {"deploy_outside_window": True, "off_hours_window": False,
+             "operating_window": SHOP_WINDOW},
+            "contradicts off_hours_window",
+        ),
+        ({"operating_window": {"hours_per_day": 0}}, r"hours_per_day: must be > 0"),
+        ({"operating_window": {"days_per_week": 8}}, r"days_per_week: must be <= 7"),
+        ({"platform": "mainframe"}, r"\$\.platform: must be one of"),
+    ],
+)  # fmt: skip
+def test_invalid_window_and_platform_answers(answers: Mapping[str, object], fragment: str) -> None:
+    with pytest.raises(AnswersError, match=fragment):
+        rr.parse_answers(answers)
+
+
+# --------------------------------------------------------------------------- platform
+
+
+@pytest.mark.parametrize("platform", ["kubernetes", "ecs", "app-service"])
+def test_native_rolling_ranks_before_blue_green(platform: str) -> None:
+    advice = _evaluate({"sla": 99.9, "instances": 2, "platform": platform, "db_changes": False})
+    assert [o.name for o in advice.strategies if o.allowed] == ["rolling", "blue-green"]
+    assert advice.recommended == "rolling"
+    rolling = _option(advice, "rolling")
+    assert rolling.complexity < _option(advice, "blue-green").complexity
+    assert any(platform in r.text and r.source == "plugin-default" for r in rolling.fits)
+    assert "rolling" in advice.evolution_path[0].lower()
+
+
+def test_simplest_sufficient_basic_still_comes_first_on_native_platforms() -> None:
+    answers = {"sla": 99.5, "instances": 3, "platform": "kubernetes", "db_changes": False}
+    advice = _evaluate(answers)
+    assert [o.name for o in advice.strategies if o.allowed][:3] == [
+        "basic",
+        "rolling",
+        "blue-green",
+    ]
+    assert not any("db_changes" in w for w in advice.warnings)
+
+
+def test_unanswered_db_changes_keeps_blue_green_first_and_asks() -> None:
+    advice = _evaluate({"sla": 99.5, "instances": 3, "platform": "kubernetes"})
+    assert [o.name for o in advice.strategies if o.allowed][:3] == [
+        "basic",
+        "blue-green",
+        "rolling",
+    ]
+    warning = next(w for w in advice.warnings if "db_changes" in w)
+    assert "rolling would rank before blue-green on kubernetes" in warning
+    assert "db_changes" in advice.unanswered
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"platform": "kubernetes", "instances": 2, "db_changes": True},
+        {"platform": "kubernetes", "instances": 1, "db_changes": False},
+        {"platform": "kubernetes"},
+        {"platform": "vm", "instances": 4, "db_changes": False},
+        {"platform": "paas-single", "instances": 2},
+        {"platform": "unknown", "instances": 2},
+        {"instances": 2},
+    ],
+)
+def test_blue_green_keeps_its_place_without_native_rolling(answers: Mapping[str, object]) -> None:
+    advice = _evaluate({"sla": 99.9, **answers})
+    allowed = [o.name for o in advice.strategies if o.allowed]
+    assert allowed[0] == "blue-green"
+    assert not any("db_changes" in w for w in advice.warnings)
+
+
+def test_blue_green_wording_follows_the_platform() -> None:
+    def blue_green(platform: str | None) -> str:
+        answers = {"sla": 99.9} if platform is None else {"sla": 99.9, "platform": platform}
+        return _option(_evaluate(answers), "blue-green").fits[0].text
+
+    assert "PaaS slots" in blue_green(None)
+    assert "PaaS slots" in blue_green("unknown")
+    assert "deployment slots" in blue_green("app-service")
+    for platform in ("kubernetes", "ecs", "vm"):
+        assert "second environment and a traffic switch" in blue_green(platform)
+    assert "platform" in _evaluate({}).unanswered
+    assert "platform" not in _evaluate({"platform": "vm"}).unanswered
+
+
 def test_every_strategy_eliminated_is_impossible_but_handled() -> None:
     options = rr.rank_options(
         (

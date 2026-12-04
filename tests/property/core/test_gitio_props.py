@@ -23,6 +23,7 @@ from pragmatic_arch.core.gitio import (
 _bad = {
     RECORD_SEP,
     FIELD_SEP,
+    "\x00",  # git output is C strings: NUL never occurs inside a field (-z uses it)
     "\n",
     "\r",
     "\x0b",

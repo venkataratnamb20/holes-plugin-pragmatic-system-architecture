@@ -175,3 +175,28 @@ def test_record_error_never_raises(tmp_path: Path) -> None:
     assert (
         st.record_error(_env(tmp_path), event="x", error_type="y", message="z", now=1e30) is False
     )
+
+
+def test_load_never_follows_a_symlinked_state_file(tmp_path: Path) -> None:
+    environ = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "home")}
+    decoy = tmp_path / "decoy.jsonl"
+    decoy.write_text('{"k": "stop", "v": "", "t": 1}\n', encoding="utf-8")
+    path = st.state_path(environ, "s")
+    path.parent.mkdir(parents=True)
+    path.symlink_to(decoy)
+    assert st.load(environ, "s") == st.SessionState()
+
+
+def test_load_ignores_a_state_path_that_is_not_a_regular_file(tmp_path: Path) -> None:
+    environ = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "home")}
+    st.state_path(environ, "s").mkdir(parents=True)
+    assert st.load(environ, "s") == st.SessionState()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_load_never_blocks_on_a_fifo_state_file(tmp_path: Path) -> None:
+    environ = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "home")}
+    path = st.state_path(environ, "s")
+    path.parent.mkdir(parents=True)
+    os.mkfifo(path)
+    assert st.load(environ, "s") == st.SessionState()

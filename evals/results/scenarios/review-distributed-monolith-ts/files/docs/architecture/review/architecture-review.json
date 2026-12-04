@@ -1,0 +1,1256 @@
+{
+  "generated_at": "2026-12-04T05:16:18+00:00",
+  "journey": {
+    "blocks": [],
+    "decision_log": {
+      "adr_count": 1,
+      "exists": true,
+      "path": "docs/adr"
+    },
+    "docs_dir": "docs/architecture",
+    "loops": [],
+    "mode": "brownfield",
+    "next_step": {
+      "command": "/pragmatic-arch:drivers",
+      "kind": "next",
+      "reason": "missing: drivers.md",
+      "step": 1,
+      "title": "Understand architecture"
+    },
+    "opted_in": true,
+    "problems": [],
+    "progress": "0/8",
+    "root": "/tmp/pa-runs/review-distributed-monolith-ts",
+    "steps": [
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:drivers",
+        "done": false,
+        "missing": [
+          "drivers.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 1,
+        "title": "Understand architecture"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:domain",
+        "done": false,
+        "missing": [
+          "workshop board or story (domain/*.board.md, domain/*.story.md)",
+          "context map (domain/context-map.json)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 2,
+        "title": "Discover the business domain"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:environment",
+        "done": false,
+        "missing": [
+          "environment.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 3,
+        "title": "Recognise the environment"
+      },
+      {
+        "artifacts_found": [
+          "docs/adr/0001-split-into-services.md"
+        ],
+        "blocks": [],
+        "command": "/pragmatic-arch:deployment",
+        "done": false,
+        "missing": [
+          "a valid `pragmatic-arch deployment` block"
+        ],
+        "optional": false,
+        "problems": [
+          "no `pragmatic-arch deployment` block yet; later steps read it"
+        ],
+        "status": "partial",
+        "step": 4,
+        "title": "Choose deployment strategy"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:release",
+        "done": false,
+        "missing": [
+          "release decision (release.md or a release ADR)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 5,
+        "title": "Define release strategy"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:testing",
+        "done": false,
+        "missing": [
+          "testing.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 6,
+        "title": "Focus on testing"
+      },
+      {
+        "artifacts_found": [
+          "docs/adr/0001-split-into-services.md"
+        ],
+        "blocks": [],
+        "command": "/pragmatic-arch:evolve",
+        "done": false,
+        "missing": [
+          "evolution.md (stage record)",
+          "a valid `pragmatic-arch stage` block"
+        ],
+        "optional": false,
+        "problems": [
+          "no `pragmatic-arch stage` block yet; later steps read it"
+        ],
+        "status": "partial",
+        "step": 7,
+        "title": "Evolve your architecture"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:security",
+        "done": false,
+        "missing": [
+          "security.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 8,
+        "title": "Don't forget about security"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:debt",
+        "done": false,
+        "missing": [
+          "tech-debt.md"
+        ],
+        "optional": true,
+        "problems": [],
+        "status": "missing",
+        "step": 0,
+        "title": "Extras: metrics, practices and katas"
+      }
+    ]
+  },
+  "results": [
+    {
+      "analyzer": "database",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "shared-database",
+          "confidence": "medium",
+          "evidence": "export const pool = new Pool({",
+          "fingerprint": "279566d421fc7e7c256deca64f852e1e1e6983cd",
+          "key": "shared-client:common/models",
+          "location": {
+            "line": 7,
+            "path": "common/models/src/db.ts"
+          },
+          "message": "Shared library common/models opens the database for inventory, orders, payments.",
+          "remedy": "Give each deployment unit its own database (or at least its own schema and credentials) and move cross-unit data exchange to APIs or events; a database shared by services makes them a distributed monolith (Book Step 4: microservices).",
+          "rule_id": "DB-SHARED-CONNECTION",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "shared-database",
+          "confidence": "high",
+          "evidence": "DATABASE_URL: postgres://fernleaf:${PO****@postgres:5432/fernleaf",
+          "fingerprint": "7bb5de86c9da3161325f981e3ee1ef34c793bef2",
+          "key": "postgres:5432/fernleaf",
+          "location": {
+            "line": 26,
+            "path": "docker-compose.yml"
+          },
+          "message": "Deployment units inventory, orders, payments all use database postgres:5432/fernleaf.",
+          "remedy": "Give each deployment unit its own database (or at least its own schema and credentials) and move cross-unit data exchange to APIs or events; a database shared by services makes them a distributed monolith (Book Step 4: microservices).",
+          "rule_id": "DB-SHARED-CONNECTION",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "shared-database",
+          "confidence": "high",
+          "evidence": "secretKeyRef: **** name: fernleaf-db, key: url }",
+          "fingerprint": "26733d0e6259046bb7ca1f941e31e33876ba9a99",
+          "key": "k8s-secret:fernleaf-db/url",
+          "location": {
+            "line": 23,
+            "path": "k8s/inventory.yaml"
+          },
+          "message": "Deployment units inventory, orders all use database k8s-secret:fernleaf-db/url.",
+          "remedy": "Give each deployment unit its own database (or at least its own schema and credentials) and move cross-unit data exchange to APIs or events; a database shared by services makes them a distributed monolith (Book Step 4: microservices).",
+          "rule_id": "DB-SHARED-CONNECTION",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "shared-database",
+          "confidence": "medium",
+          "evidence": "\"SELECT sku, price_cents FROM products WHERE sku = ANY($1) AND active = TRUE\",",
+          "fingerprint": "2029aa0bdce63c7a088beac19e8636985066901e",
+          "key": "orders->inventory:products",
+          "location": {
+            "line": 5,
+            "path": "services/orders/src/repository.ts"
+          },
+          "message": "orders reads table products owned by inventory (owner inferred) in another deployment unit.",
+          "remedy": "Replace the query with a call to the owning module's public API (or a read model fed by its events). Cross-schema access needs an explicit schema name and should be rare (Book Step 4: modules never reach into each other's data).",
+          "rule_id": "DB-CROSS-MODULE-QUERY",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "shared-database",
+          "confidence": "medium",
+          "evidence": "\"UPDATE orders SET status = 'PAID', payment_status = 'CAPTURED' WHERE id = $1\",",
+          "fingerprint": "46b7a2a62eff87e2b77c166145a32a8e35fc471b",
+          "key": "payments->orders:orders",
+          "location": {
+            "line": 36,
+            "path": "services/payments/src/repository.ts"
+          },
+          "message": "payments writes table orders owned by orders (owner inferred) in another deployment unit.",
+          "remedy": "Replace the query with a call to the owning module's public API (or a read model fed by its events). Cross-schema access needs an explicit schema name and should be rare (Book Step 4: modules never reach into each other's data).",
+          "rule_id": "DB-CROSS-MODULE-QUERY",
+          "severity": "high",
+          "step": 4
+        }
+      ],
+      "metrics": {
+        "tables_by_owner": {
+          "(unowned)": [
+            "processed_messages"
+          ],
+          "inventory": [
+            "products",
+            "reservations"
+          ],
+          "orders": [
+            "order_lines",
+            "orders"
+          ],
+          "payments": [
+            "payments"
+          ]
+        }
+      }
+    },
+    {
+      "analyzer": "messaging",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "tech-debt",
+          "confidence": "medium",
+          "evidence": "CREATE TABLE processed_messages (",
+          "fingerprint": "deb181edaa62e4b38c81bcc5991ed74df6e704b8",
+          "key": "processed_messages",
+          "location": {
+            "line": 51,
+            "path": "db/migrations/0001_initial_schema.sql"
+          },
+          "message": "The inbox table processed_messages has no archive or cleanup job.",
+          "remedy": "Add a recurring job (daily is enough) that archives or deletes processed outbox and inbox rows so the tables do not degrade performance (Book Step 4: housekeeping).",
+          "rule_id": "MSG-OUTBOX-NO-CLEANUP",
+          "severity": "low",
+          "step": 7
+        },
+        {
+          "added": false,
+          "category": "missing-dlq",
+          "confidence": "high",
+          "evidence": "await channel.assertQueue(QUEUE, { durable: true });",
+          "fingerprint": "5eb64303f01326c6e445fb9b27c4918f6a537207",
+          "key": "rabbitmq-queue:11",
+          "location": {
+            "line": 11,
+            "path": "services/inventory/src/consumer.ts"
+          },
+          "message": "The rabbitmq queue has no dead-letter queue or retry cap and rejected messages are dropped.",
+          "remedy": "Cap retries (the book suggests 5 or 10) and route failing messages to a dead-letter queue that someone inspects, fixes and reprocesses (Book Step 4: DLQ).",
+          "rule_id": "MSG-NO-DLQ",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "missing-outbox",
+          "confidence": "medium",
+          "evidence": "await publish({",
+          "fingerprint": "c5fa6ae5653acd1c7cf8c26e8c5eec8485b9255a",
+          "key": "<lambda>:publish",
+          "location": {
+            "line": 41,
+            "path": "services/orders/src/routes.ts"
+          },
+          "message": "<lambda> writes the database (line 40) and publishes via publish without an outbox over an external broker shared by several deployment units.",
+          "remedy": "Write the message to an outbox table in the same transaction as the business change and let a background processor publish it (at-least-once). With an in-memory queue this can wait until lost events stop being rare (Book Steps 4 and 7).",
+          "rule_id": "MSG-DUAL-WRITE",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": false,
+          "category": "missing-outbox",
+          "confidence": "medium",
+          "evidence": "await publish({",
+          "fingerprint": "c5fa6ae5653acd1c7cf8c26e8c5eec8485b9255a",
+          "key": "<lambda>:publish",
+          "location": {
+            "line": 67,
+            "path": "services/orders/src/routes.ts"
+          },
+          "message": "<lambda> writes the database (line 66) and publishes via publish without an outbox over an external broker shared by several deployment units.",
+          "remedy": "Write the message to an outbox table in the same transaction as the business change and let a background processor publish it (at-least-once). With an in-memory queue this can wait until lost events stop being rare (Book Steps 4 and 7).",
+          "rule_id": "MSG-DUAL-WRITE",
+          "severity": "high",
+          "step": 4
+        }
+      ],
+      "metrics": {
+        "brokers": [
+          "rabbitmq"
+        ],
+        "in_process_buses": [],
+        "inbox_present": true,
+        "outbox_present": false,
+        "transport": "external"
+      }
+    },
+    {
+      "analyzer": "deployment",
+      "errors": [],
+      "findings": [
+        {
+          "added": true,
+          "category": "distributed-monolith",
+          "confidence": "medium",
+          "evidence": "for f in k8s/*.yaml; do envsubst < \"$f\" | kubectl apply -f -; done",
+          "fingerprint": "8f2cf8f7f85011027a8c4120526eff4bc528e516",
+          "key": "lockstep",
+          "location": {
+            "line": 57,
+            "path": ".github/workflows/deploy.yml"
+          },
+          "message": ".github/workflows/deploy.yml deploys all 3 services together on every change (no path filters), so no service can ship or roll back on its own.",
+          "remedy": "Give each deployable its own pipeline triggered by changes to its own paths so one service can ship or roll back alone; services that always ship together are one unit.",
+          "rule_id": "DEP-LOCKSTEP-CI",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": true,
+          "category": "distributed-monolith",
+          "confidence": "medium",
+          "evidence": "domain library common/models is shared by inventory, orders, payments",
+          "fingerprint": "8d1ddd1c55a51c5490b639ac6e0d1df6c1294d09",
+          "key": "system",
+          "location": {
+            "line": 2,
+            "path": "common/models/package.json"
+          },
+          "message": "3 deployables are coupled: domain library common/models is shared by inventory, orders, payments; Shared library common/models opens the database for inventory, orders, payments.; Deployment units inventory, orders, payments all use database postgres:5432/fernleaf. (+5 more).",
+          "remedy": "Give each unit its own data and let units talk only through APIs or events; share technical building blocks as a versioned package, never domain types. If the units always change together, fold them back into one modular monolith.",
+          "rule_id": "DEP-DISTRIBUTED-MONOLITH",
+          "severity": "high",
+          "step": 4
+        },
+        {
+          "added": true,
+          "category": "sync-call-chain",
+          "confidence": "medium",
+          "evidence": "const res = await fetch(`${PAYMENTS_URL}/payments/authorize`, {",
+          "fingerprint": "38b85b3a603d086b4ae41a417e6ee49f4166c01f",
+          "key": "chain:inventory->payments",
+          "location": {
+            "line": 15,
+            "path": "services/inventory/src/paymentsClient.ts"
+          },
+          "message": "inventory calls payments synchronously and is hop 2 of a 3-hop call chain (orders -> inventory -> payments -> external:api.paylark.example).",
+          "remedy": "Merge services that talk this often, or move the calls to events through a broker with outbox, inbox and a dead-letter queue; keep direct calls for operations that need an immediate, strongly consistent answer.",
+          "rule_id": "DEP-SYNC-CHAIN",
+          "severity": "medium",
+          "step": 4
+        },
+        {
+          "added": true,
+          "category": "sync-call-chain",
+          "confidence": "medium",
+          "evidence": "const res = await fetch(`${INVENTORY_URL}/reservations`, {",
+          "fingerprint": "29b0d9521146d56d47198a84e015219c6e9cb255",
+          "key": "chain:orders->inventory",
+          "location": {
+            "line": 18,
+            "path": "services/orders/src/inventoryClient.ts"
+          },
+          "message": "orders calls inventory synchronously and starts a 3-hop call chain (orders -> inventory -> payments -> external:api.paylark.example).",
+          "remedy": "Merge services that talk this often, or move the calls to events through a broker with outbox, inbox and a dead-letter queue; keep direct calls for operations that need an immediate, strongly consistent answer.",
+          "rule_id": "DEP-SYNC-CHAIN",
+          "severity": "medium",
+          "step": 4
+        }
+      ],
+      "metrics": {
+        "deployable_count": 3,
+        "deployables": [
+          {
+            "kind": "k8s-deployment",
+            "name": "inventory",
+            "path": "k8s/inventory.yaml",
+            "replicas": 2
+          },
+          {
+            "kind": "k8s-deployment",
+            "name": "orders",
+            "path": "k8s/orders.yaml",
+            "replicas": 3
+          },
+          {
+            "kind": "k8s-deployment",
+            "name": "payments",
+            "path": "k8s/payments.yaml",
+            "replicas": 2
+          }
+        ],
+        "infra_components": [
+          "kubernetes",
+          "postgres",
+          "rabbitmq"
+        ],
+        "service_call_graph": {
+          "inventory": [
+            "payments"
+          ],
+          "orders": [
+            "inventory"
+          ],
+          "payments": [
+            "external:api.paylark.example"
+          ]
+        }
+      }
+    },
+    {
+      "analyzer": "modules",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "cycles": [],
+        "module_count": 3,
+        "module_graph": {
+          "inventory": [],
+          "orders": [],
+          "payments": []
+        },
+        "module_loc": {
+          "inventory": 187,
+          "orders": 224,
+          "payments": 123
+        },
+        "modules": {
+          "inventory": {
+            "files": 6,
+            "loc": 187
+          },
+          "orders": {
+            "files": 7,
+            "loc": 224
+          },
+          "payments": {
+            "files": 4,
+            "loc": 123
+          }
+        }
+      }
+    },
+    {
+      "analyzer": "release",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "breaking-migration",
+          "confidence": "high",
+          "evidence": "ALTER TABLE products ALTER COLUMN unit_price TYPE INTEGER USING (unit_price * 100)::INTEGER;",
+          "fingerprint": "58958bab8cf4dec52ad5cb6e2383e2929ab39a34",
+          "key": "change-type:products.unit_price",
+          "location": {
+            "line": 2,
+            "path": "db/migrations/0003_price_in_cents.sql"
+          },
+          "message": "This migration changes the type of products.unit_price in one step, which breaks the version still running during a deploy or rollback.",
+          "remedy": "Change the type as a parallel change over about three releases: add a new optional column of the new type and write to it while reading both, migrate the data and make it required, then drop the old column.",
+          "rule_id": "REL-BREAKING-MIGRATION",
+          "severity": "medium",
+          "step": 5
+        },
+        {
+          "added": false,
+          "category": "breaking-migration",
+          "confidence": "high",
+          "evidence": "ALTER TABLE products RENAME COLUMN unit_price TO price_cents;",
+          "fingerprint": "f4cb620a133b5cf382e19ac14a177ae4d0ce9ee7",
+          "key": "rename-column:products.unit_price",
+          "location": {
+            "line": 3,
+            "path": "db/migrations/0003_price_in_cents.sql"
+          },
+          "message": "This migration renames column products.unit_price in one step, which breaks the version still running during a deploy or rollback.",
+          "remedy": "Rename through a parallel change (expand/contract): add the new column, write to both and backfill, switch reads, and drop the old column in a later release (about four releases, like moving a column). Back up before the final drop.",
+          "rule_id": "REL-BREAKING-MIGRATION",
+          "severity": "high",
+          "step": 5
+        }
+      ],
+      "metrics": {
+        "automation": "continuous-deployment",
+        "automation_evidence": [
+          ".github/workflows/deploy.yml:4 automatic trigger: push:",
+          ".github/workflows/deploy.yml:57 deploys: for f in k8s/*.yaml; do envsubst < \"$f\" | kubectl apply -f -; done"
+        ],
+        "ci_systems": [
+          "github-actions"
+        ],
+        "deploy_strategy": "rolling"
+      }
+    },
+    {
+      "analyzer": "tests_shape",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "missing-tests",
+          "confidence": "high",
+          "evidence": "",
+          "fingerprint": "e148d111e4e20f9d7a76989bc1ae4e7bd948e989",
+          "key": "payments",
+          "location": {
+            "line": null,
+            "path": "services/payments"
+          },
+          "message": "Module 'payments' has 4 source files and no tests, while other modules are tested.",
+          "remedy": "Make tests part of every change (shift-left): cover business rules with unit tests and key processes with integration tests through their entry points, and run both in CI on every push.",
+          "rule_id": "TST-NONE",
+          "severity": "medium",
+          "step": 6
+        }
+      ],
+      "metrics": {
+        "counts": {
+          "e2e": 0,
+          "integration": 0,
+          "other": 0,
+          "unit": 7
+        },
+        "low_confidence_files": [
+          "services/inventory/test/allocation.test.ts",
+          "services/orders/test/pricing.test.ts"
+        ],
+        "module_verdicts": {
+          "inventory": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "unit-only",
+            "verdict": "unknown"
+          },
+          "orders": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "unit-only",
+            "verdict": "unknown"
+          },
+          "payments": {
+            "complexity": null,
+            "recommended": null,
+            "shape": "none",
+            "verdict": "unknown"
+          }
+        },
+        "per_module": {
+          "inventory": {
+            "e2e": 0,
+            "integration": 0,
+            "other": 0,
+            "unit": 3
+          },
+          "orders": {
+            "e2e": 0,
+            "integration": 0,
+            "other": 0,
+            "unit": 4
+          },
+          "payments": {
+            "e2e": 0,
+            "integration": 0,
+            "other": 0,
+            "unit": 0
+          }
+        },
+        "profile": {
+          "api_centric": true,
+          "distributed": true,
+          "greenfield": false,
+          "legacy": false
+        },
+        "recommended_reason": "API-centric code: integration tests dominate",
+        "recommended_shape": "diamond",
+        "separate": {
+          "architecture": 0,
+          "contract": 0,
+          "performance": 0
+        },
+        "shape": "insufficient-data",
+        "test_files": 2
+      }
+    },
+    {
+      "analyzer": "history",
+      "errors": [
+        "skipped: needs a git repository"
+      ],
+      "findings": [],
+      "metrics": {}
+    },
+    {
+      "analyzer": "security",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "dos-exposure",
+          "confidence": "medium",
+          "evidence": "web entry point: services/inventory/src/server.ts",
+          "fingerprint": "5efabf644c9d8f6bb7b24d1df05b78493227b31a",
+          "key": "rate-limit",
+          "location": null,
+          "message": "A web application has no rate-limiting signal in code or configuration.",
+          "remedy": "Layer the defences: monitoring first, then rate limiting at the gateway, then an edge service or WAF; cap autoscaling and request sizes and add budget alerts.",
+          "rule_id": "SEC-DOS-009",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "exposed-secret",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "c09864b8f8cd6074287671c516d069d021cc233f",
+          "key": ".env",
+          "location": null,
+          "message": ".gitignore does not exclude .env files although the project uses them.",
+          "remedy": "Remove the secret from the code, rotate it, and load it at runtime from a secret store or the environment.",
+          "rule_id": "SEC-SECRET-015",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "supply-chain",
+          "confidence": "high",
+          "evidence": "ecosystems: npm",
+          "fingerprint": "35a8442469f4a28688fe88fcf876dd2f9d45d2bf",
+          "key": "updates",
+          "location": null,
+          "message": "No dependency-update automation (Dependabot or Renovate) is configured.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-010",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "infra-misconfiguration",
+          "confidence": "high",
+          "evidence": "IaC: k8s/inventory.yaml",
+          "fingerprint": "e6da99542b43cd31762dd774293f29aa5527eab3",
+          "key": "iac",
+          "location": {
+            "line": null,
+            "path": ".github/workflows/deploy.yml"
+          },
+          "message": "Infrastructure is defined as code but no IaC analyzer runs in CI.",
+          "remedy": "Define infrastructure as code, run an analyzer in the pipeline that breaks the build on insecure settings, use four-eyes review for manual changes and override insecure defaults explicitly.",
+          "rule_id": "SEC-INFRA-015",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "security-other",
+          "confidence": "high",
+          "evidence": "",
+          "fingerprint": "63f247c0b6e98d20c09e521b1a8915f8b402798b",
+          "key": "sast",
+          "location": {
+            "line": null,
+            "path": ".github/workflows/deploy.yml"
+          },
+          "message": "CI runs no static analysis or secret scanning.",
+          "remedy": "Add SAST and secret scanning to the pipeline early and let them break the build on new high-severity findings; schedule regular penetration tests.",
+          "rule_id": "SEC-OTHER-014",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "9ba227c63318b26a09a227005792454aaddaf8b9",
+          "key": "sca",
+          "location": {
+            "line": null,
+            "path": ".github/workflows/deploy.yml"
+          },
+          "message": "CI runs no dependency vulnerability scan (SCA).",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-015",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "low",
+          "evidence": "- uses: actions/checkout@v4",
+          "fingerprint": "cf717db71fc2d504819a1b8e1c4a1b3905b89832",
+          "key": "",
+          "location": {
+            "line": 18,
+            "path": ".github/workflows/deploy.yml"
+          },
+          "message": "GitHub Actions are referenced by a movable tag instead of a commit SHA.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-002",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "exposed-secret",
+          "confidence": "high",
+          "evidence": "value: postgres://fernleaf:****@fernleaf-db.prod.internal:5432/fernleaf",
+          "fingerprint": "2ed2fbeaf3a1a157a1164ddab60bd0a8d4bf7141",
+          "key": "postgres",
+          "location": {
+            "line": 22,
+            "path": "k8s/payments.yaml"
+          },
+          "message": "A connection URL embeds a username and password.",
+          "remedy": "Remove the secret from the code, rotate it, and load it at runtime from a secret store or the environment.",
+          "rule_id": "SEC-SECRET-010",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "infra-misconfiguration",
+          "confidence": "high",
+          "evidence": "privileged: true",
+          "fingerprint": "ec10e5bcfe65a8909277af840b42671abcd6dbb5",
+          "key": "",
+          "location": {
+            "line": 35,
+            "path": "k8s/payments.yaml"
+          },
+          "message": "A container runs privileged or shares the host's network/PID/IPC namespace.",
+          "remedy": "Define infrastructure as code, run an analyzer in the pipeline that breaks the build on insecure settings, use four-eyes review for manual changes and override insecure defaults explicitly.",
+          "rule_id": "SEC-INFRA-005",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "infra-misconfiguration",
+          "confidence": "medium",
+          "evidence": "runAsUser: 0",
+          "fingerprint": "55d0a03258d67d90ddbee1c724f754dd603c92fb",
+          "key": "",
+          "location": {
+            "line": 36,
+            "path": "k8s/payments.yaml"
+          },
+          "message": "A pod runs as root, allows privilege escalation or mounts a host path.",
+          "remedy": "Define infrastructure as code, run an analyzer in the pipeline that breaks the build on insecure settings, use four-eyes review for manual changes and override insecure defaults explicitly.",
+          "rule_id": "SEC-INFRA-007",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "unnecessary-public-endpoint",
+          "confidence": "medium",
+          "evidence": "type: LoadBalancer",
+          "fingerprint": "6397a66fddc22be3bd6a481c6f4bcaa264b6d6f4",
+          "key": "",
+          "location": {
+            "line": 44,
+            "path": "k8s/payments.yaml"
+          },
+          "message": "A Kubernetes Service of type LoadBalancer is reachable from anywhere.",
+          "remedy": "Justify every anonymous endpoint; gate the ones meant for your own clients with a vault-held API key checked by the API or gateway, add rate limiting and keep admin and ops surfaces off the internet.",
+          "rule_id": "SEC-PUB-008",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "362137b8381cdf9a628b1427a7fb68fabb3e26a9",
+          "key": ".",
+          "location": {
+            "line": null,
+            "path": "package.json"
+          },
+          "message": "A package.json has no lockfile, so builds resolve different versions over time.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-012",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sql-injection",
+          "confidence": "high",
+          "evidence": "WHERE active = TRUE AND (name ILIKE '%${search}%' OR latin_name ILIKE '%${search}%')",
+          "fingerprint": "ca5a412488dfc4d2d20b851619769d6d11182d59",
+          "key": "template",
+          "location": {
+            "line": 14,
+            "path": "services/inventory/src/routes.ts"
+          },
+          "message": "A template literal with ${...} interpolation is passed to a query/raw call.",
+          "remedy": "Always use parameterised queries, including inside stored procedures; use an allowlist for dynamic identifiers such as sort columns.",
+          "rule_id": "SEC-SQLI-002",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "idor",
+          "confidence": "low",
+          "evidence": "router.delete(\"/reservations/:id\", async (req, res) => {",
+          "fingerprint": "4fe99025cf3748b199f48463b14141e9c2e65bfa",
+          "key": "/reservations/:id",
+          "location": {
+            "line": 50,
+            "path": "services/inventory/src/routes.ts"
+          },
+          "message": "An Express route uses req.params ids with no reference to the caller.",
+          "remedy": "Check on every request that the caller may access that specific resource (policy, middleware or a tenant filter in the repository) and add cross-tenant tests expecting 401/403/404.",
+          "rule_id": "SEC-IDOR-002",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "exposed-secret",
+          "confidence": "high",
+          "evidence": "const GATEWAY_API_KEY = process.env.GATEWAY_API_KEY ?? \"****\";",
+          "fingerprint": "1061f1783ef9fab5ac94ee2b3ac3ba22cbe61dc9",
+          "key": "live-key",
+          "location": {
+            "line": 4,
+            "path": "services/payments/src/gateway.ts"
+          },
+          "message": "A live payment-provider API key is hard-coded.",
+          "remedy": "Remove the secret from the code, rotate it, and load it at runtime from a secret store or the environment.",
+          "rule_id": "SEC-SECRET-006",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sensitive-data-in-logs",
+          "confidence": "medium",
+          "evidence": "console.log(\"authorize request\", JSON.stringify(req.body));",
+          "fingerprint": "8e1e479134f151041772c44c2426937e367d89a7",
+          "key": "",
+          "location": {
+            "line": 10,
+            "path": "services/payments/src/routes.ts"
+          },
+          "message": "A log call writes the whole request body, headers or cookies.",
+          "remedy": "Never log sensitive data; mask or encrypt it when unavoidable, have a second person review every new log statement and protect log storage.",
+          "rule_id": "SEC-LOG-003",
+          "severity": "high",
+          "step": 8
+        }
+      ],
+      "metrics": {
+        "files_scanned": 49,
+        "findings_by_category": {
+          "dos-exposure": 1,
+          "exposed-secret": 3,
+          "idor": 1,
+          "infra-misconfiguration": 3,
+          "security-other": 1,
+          "sensitive-data-in-logs": 1,
+          "sql-injection": 1,
+          "supply-chain": 4,
+          "unnecessary-public-endpoint": 1
+        }
+      }
+    },
+    {
+      "analyzer": "domain_model",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "anemic_ratio": null,
+        "complex_methods": 0,
+        "domain_classes": 0
+      }
+    },
+    {
+      "analyzer": "holism",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "989f72da19928ac9a36c6abd698ffc4a14110fe1",
+          "key": "monitoring",
+          "location": null,
+          "message": "Monitoring/observability: no monitoring, tracing or logging configuration (OpenTelemetry, Prometheus, Sentry, Application Insights, logging config); past the MVP stage this area needs the same attention as the code.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "low",
+          "evidence": "",
+          "fingerprint": "3b93e7d6c4cd20aa9c18658f9e27fa31afb15ddc",
+          "key": "security_tooling",
+          "location": null,
+          "message": "Security tooling: no dependency-update bot or security scanner (Dependabot, Renovate, CodeQL, Semgrep, Bandit, gitleaks, Trivy ...); security checks belong in CI from day one. Organisation-level settings (e.g. default CodeQL setup) are invisible here, so confirm first.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "low",
+          "step": 1
+        }
+      ],
+      "metrics": {
+        "areas": {
+          "adr": {
+            "evidence": [
+              "docs/adr (1 record)"
+            ],
+            "present": true
+          },
+          "ci": {
+            "evidence": [
+              ".github/workflows/deploy.yml",
+              "release analyzer: github-actions"
+            ],
+            "present": true
+          },
+          "docs": {
+            "evidence": [
+              "README.md",
+              "docs/adr/0001-split-into-services.md"
+            ],
+            "present": true
+          },
+          "iac": {
+            "evidence": [
+              "docker-compose.yml",
+              "k8s/inventory.yaml",
+              "k8s/orders.yaml",
+              "k8s/payments.yaml"
+            ],
+            "present": true
+          },
+          "monitoring": {
+            "evidence": [],
+            "present": false
+          },
+          "release": {
+            "evidence": [
+              ".github/workflows/deploy.yml",
+              "release analyzer: automation continuous-deployment",
+              "release analyzer: strategy rolling"
+            ],
+            "present": true
+          },
+          "security_tooling": {
+            "evidence": [],
+            "present": false
+          },
+          "tests": {
+            "evidence": [
+              "2 test file(s), e.g. services/inventory/test/allocation.test.ts",
+              "tests_shape: 7 test case(s)"
+            ],
+            "present": true
+          }
+        }
+      }
+    },
+    {
+      "analyzer": "review",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "files": 49,
+        "languages": {
+          "dockerfile": 3,
+          "json": 10,
+          "markdown": 2,
+          "other": 1,
+          "sql": 3,
+          "typescript": 25,
+          "yaml": 5
+        },
+        "order": [
+          "database",
+          "messaging",
+          "deployment",
+          "modules",
+          "release",
+          "tests_shape",
+          "history",
+          "security",
+          "domain_model",
+          "holism"
+        ],
+        "suppressed_by": {},
+        "timings_s": {
+          "database": 0.017,
+          "deployment": 0.01,
+          "domain_model": 0.004,
+          "history": 0.0,
+          "holism": 0.002,
+          "messaging": 0.063,
+          "modules": 0.002,
+          "release": 0.003,
+          "security": 0.02,
+          "tests_shape": 0.002
+        },
+        "truncated": false
+      }
+    }
+  ],
+  "root": "/tmp/pa-runs/review-distributed-monolith-ts",
+  "schema_version": 1,
+  "stage": {
+    "answers_used": false,
+    "confidence": "medium",
+    "focus_driver": "performance",
+    "label": "Growth",
+    "missing_answers": [
+      "team_size",
+      "rps_trend",
+      "infra_cost_pct_revenue",
+      "hottest_module_traffic_share",
+      "complaints",
+      "regulation_changes"
+    ],
+    "module_reasons": {
+      "inventory": [
+        "no signal"
+      ],
+      "orders": [
+        "no signal"
+      ],
+      "payments": [
+        "no signal"
+      ]
+    },
+    "next_actions": [
+      "Measure latency percentiles per component (API, database, broker) to find the real bottleneck before changing anything.",
+      "Size the API (threads = RPS x latency; `pa capacity instances`) and use async for I/O-bound work.",
+      "Walk the database ladder: indexes, query review, read replicas, partitioning, sharding; add a cache last.",
+      "The units already run apart: make each one independent (a versioned building-blocks package with plumbing only, an external broker with outbox/inbox, no direct HTTP between units), or fold back the units the migration P&L (`pa economics payback`) does not justify.",
+      "Repository metrics are only proxies: answer team_size, rps_trend, infra_cost_pct_revenue, hottest_module_traffic_share, complaints, regulation_changes in a JSON file and re-run `pa stage --answers FILE.json`."
+    ],
+    "over_engineering": {
+      "evidence": [
+        "distributed monolith",
+        "synchronous call chains"
+      ],
+      "level": "low",
+      "score": 0.3
+    },
+    "per_module": {
+      "inventory": 1,
+      "orders": 1,
+      "payments": 1
+    },
+    "pressure": {
+      "complexity": 0,
+      "maintainability": 0.5,
+      "performance": 1.0
+    },
+    "record": {
+      "confidence": "medium",
+      "date": "2026-12-04",
+      "decisions": [
+        {
+          "area": "Performance",
+          "decision": "Measure the bottleneck, size the API, walk the DB ladder; cache last",
+          "status": "proposed"
+        },
+        {
+          "area": "Deployment strategy",
+          "decision": "Decouple the deployed units (own data, broker, versioned package) or fold back those the P&L does not justify",
+          "status": "proposed"
+        }
+      ],
+      "drivers": {
+        "complexity": {
+          "level": "medium",
+          "trend": "unknown"
+        },
+        "maintainability": {
+          "level": "medium",
+          "trend": "unknown"
+        },
+        "performance": {
+          "level": "low",
+          "trend": "unknown"
+        }
+      },
+      "focus_driver": "performance",
+      "label": "Growth",
+      "module_shares": {},
+      "numbers": {
+        "infra_cost_share": null,
+        "rps_avg": null,
+        "rps_peak": null,
+        "team_size": null
+      },
+      "per_module": {
+        "inventory": 1,
+        "orders": 1,
+        "payments": 1
+      },
+      "problems": [
+        {
+          "category": "deployment-strategy",
+          "evidence": "repo",
+          "problem": "3 coupled deployment units already run apart (book stage-3 step: extraction); stage 1 assumes one unit"
+        },
+        {
+          "category": "communication",
+          "evidence": "repo",
+          "problem": "2 message flow(s) without outbox/inbox or idempotency"
+        }
+      ],
+      "rps": null,
+      "snapshot": {
+        "active_authors_90d": null,
+        "deployables": 3,
+        "hottest_module_traffic_share": null,
+        "infra_cost_pct_revenue": null,
+        "modules": 3,
+        "releases_per_month": null,
+        "rps_avg": null,
+        "rps_peak": null,
+        "team_size": null
+      },
+      "stage": 3,
+      "tie_break": "The stage follows the driver under the most pressure: performance → stage 3, maintainability from team or code organisation → stage 2, maintainability from business-rule complexity in one module → stage 4; equal pressure picks the lower stage (smallest next step). (plugin default)",
+      "what_changed": [
+        "baseline: deployment units 3, modules 3"
+      ]
+    },
+    "signals": [
+      {
+        "added": true,
+        "category": "Communication",
+        "evidence": "2 message flow(s) without outbox/inbox or idempotency",
+        "points_to_stage": 2,
+        "signal": "unreliable-messaging",
+        "source": "repo",
+        "value": 2,
+        "weight": 0.5
+      },
+      {
+        "added": true,
+        "category": "Deployment strategy",
+        "evidence": "3 coupled deployment units already run apart (book stage-3 step: extraction); stage 1 assumes one unit",
+        "points_to_stage": 3,
+        "signal": "distributed",
+        "source": "repo",
+        "value": 3,
+        "weight": 1.0
+      }
+    ],
+    "stage": 3,
+    "tie_break": "The stage follows the driver under the most pressure: performance → stage 3, maintainability from team or code organisation → stage 2, maintainability from business-rule complexity in one module → stage 4; equal pressure picks the lower stage (smallest next step). (plugin default)",
+    "under_evolution": {
+      "evidence": [
+        "test shape: none"
+      ],
+      "level": "low",
+      "score": 0.15
+    },
+    "warnings": []
+  },
+  "summary": {
+    "by_severity": {
+      "high": 16,
+      "info": 1,
+      "low": 7,
+      "medium": 10
+    },
+    "by_step": {
+      "1": 2,
+      "4": 12,
+      "5": 2,
+      "6": 1,
+      "7": 1,
+      "8": 16
+    },
+    "errors": 1,
+    "suppressed": 0,
+    "total": 34
+  },
+  "suppressed": 0,
+  "version": "0.1.0"
+}

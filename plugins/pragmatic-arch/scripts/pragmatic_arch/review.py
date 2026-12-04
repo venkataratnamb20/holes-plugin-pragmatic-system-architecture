@@ -8,7 +8,9 @@ budget. An exception or an invalid return value becomes an
 :class:`~pragmatic_arch.core.model.AnalyzerResult` carrying an error, so one broken
 analyzer never sinks the review. Pipeline information (files, order, timings,
 suppression tallies, loader/facts/stage/journey problems) is reported in an extra
-result named ``"review"``.
+result named ``"review"``; its metrics list the analyzers that ``crashed``, the
+``load_failures`` and every ``incomplete`` part of the review (crash, skip, blown
+deadline, truncated snapshot, load failure) so the CLI can say so on stderr and exit 3.
 
 The evolution stage (``pragmatic_arch.stage.assess(report, cfg)``) and the journey
 status (``pragmatic_arch.journey.status(root, cfg)``) are attached when those modules
@@ -39,6 +41,9 @@ from typing import TextIO
 
 from pragmatic_arch.analyzers import ANALYZER_MODULES, load_analyzers_with_errors, normalise_name
 from pragmatic_arch.core.clikit import (
+    EXIT_FINDINGS,
+    EXIT_INCOMPLETE,
+    EXIT_OK,
     common_parent,
     emit,
     output_format,
@@ -49,15 +54,25 @@ from pragmatic_arch.core.config import Config, load_config
 from pragmatic_arch.core.errors import ConfigError
 from pragmatic_arch.core.fs import RepoSnapshot, snapshot
 from pragmatic_arch.core.gitio import is_repo, make_runner
-from pragmatic_arch.core.model import AnalyzerResult, Report, Severity, at_least, sort_findings
-from pragmatic_arch.core.paths import atomic_write_text, review_cache_path
+from pragmatic_arch.core.model import (
+    AnalyzerResult,
+    Report,
+    Severity,
+    at_least,
+    severity_counts,
+    sort_findings,
+)
+from pragmatic_arch.core.paths import atomic_write_text, ensure_private_dir, review_cache_path
 from pragmatic_arch.core.registry import AnalyzerSpec, Context
 from pragmatic_arch.core.render import (
+    finding_to_dict,
+    format_location,
     report_markdown,
     report_text,
     report_to_dict,
     to_json,
     to_plain,
+    top_findings,
 )
 from pragmatic_arch.core.suppress import load_baseline, partition, write_baseline
 from pragmatic_arch.core.textutil import redact, truncate
@@ -66,13 +81,16 @@ from pragmatic_arch.facts_impl import LazyFacts
 
 __all__ = [
     "BASELINE_MODES",
+    "EXIT_INCOMPLETE",
     "FAIL_ON_CHOICES",
     "META_ANALYZER",
     "REPORT_BASENAME",
     "ReviewOptions",
     "cache_path",
     "exit_status",
+    "incomplete_line",
     "make_context",
+    "out_summary",
     "parse_now",
     "register_cli",
     "run_analyzers",
@@ -87,6 +105,14 @@ BASELINE_MODES: tuple[str, ...] = ("use", "write", "ignore")
 META_ANALYZER = "review"
 DEFAULT_BUDGET_S = 20.0
 _ERROR_LIMIT = 300
+_REASON_LIMIT = 80
+_CRASH_MARKERS = ("analyzer crashed:", "analyzer returned ")
+"""Error prefixes written by :func:`_run_one` when an analyzer raised or misbehaved."""
+EXIT_CODES_HELP = (
+    "Exit codes: 0 ok; 1 a finding reaches --fail-on; 2 usage or configuration error; "
+    "3 when --fail-on is not none and an analyzer crashed or failed to load (the review is "
+    "incomplete; stderr lists every incomplete analyzer)."
+)
 
 Clock = Callable[[], float]
 ImportModule = Callable[[str], types.ModuleType]
@@ -236,7 +262,10 @@ class ReviewOptions:
         write_cache: Write the review cache into the plugin home (errors ignored).
         with_stage: Attach the evolution-stage assessment when available.
         with_journey: Attach the eight-step journey status when available.
-        notes: Extra pipeline messages (e.g. analyzers that failed to load).
+        notes: Extra pipeline messages.
+        load_errors: Analyzers that failed to load (from
+            :func:`~pragmatic_arch.analyzers.load_analyzers_with_errors`); they make the
+            review incomplete.
         max_files: Snapshot size cap; the review notes when it was reached.
         clock: Monotonic clock used for deadlines and timings.
         import_module: Importer for the optional stage/journey/lang modules.
@@ -250,6 +279,7 @@ class ReviewOptions:
     with_stage: bool = True
     with_journey: bool = True
     notes: tuple[str, ...] = ()
+    load_errors: tuple[str, ...] = ()
     max_files: int = 50_000
     clock: Clock = time.monotonic
     import_module: ImportModule = importlib.import_module
@@ -290,12 +320,16 @@ def run_review(
     opts = options or ReviewOptions()
     base = Path(root)
     snap = snapshot(base, ignore_globs=cfg.ignore_paths, max_files=opts.max_files, git=ctx.git)
-    pipeline_errors: list[str] = [*opts.notes, *(f"cannot list {e}" for e in snap.errors)]
+    load_errors = list(opts.load_errors)
+    pipeline_errors: list[str] = [*opts.notes, *load_errors]
+    pipeline_errors += [f"cannot list {e}" for e in snap.errors]
     if snap.truncated:
         pipeline_errors.append(f"snapshot truncated at {len(snap.files)} files")
     if analyzers is None:
-        loaded, load_errors = load_analyzers_with_errors()
-        analyzers, pipeline_errors = loaded, [*pipeline_errors, *load_errors]
+        loaded, found_errors = load_analyzers_with_errors()
+        analyzers = loaded
+        load_errors += found_errors
+        pipeline_errors += found_errors
     lazy = (
         LazyFacts(snap, cfg, ctx.git, now=ctx.now, import_module=opts.import_module)
         if opts.lazy_facts
@@ -313,6 +347,7 @@ def run_review(
         "suppressed_by": dict(sorted(tally.items())),
         "timings_s": timings,
         "order": [r.analyzer for r in results],
+        **_completeness(results, load_errors, snap),
     }
     report = Report(
         root=base.resolve().as_posix(),
@@ -337,6 +372,62 @@ def run_review(
     if opts.write_cache:
         save_cache(base, report, os.environ if opts.env is None else opts.env)
     return report
+
+
+def _completeness(
+    results: Sequence[AnalyzerResult], load_errors: Sequence[str], snap: RepoSnapshot
+) -> dict[str, object]:
+    """Describe what made a review incomplete (pure; stored in the meta metrics).
+
+    Args:
+        results: Analyzer results.
+        load_errors: Analyzers that failed to load.
+        snap: Snapshot (truncation).
+
+    Returns:
+        ``{"crashed": [names], "load_failures": [messages], "incomplete": ["part: reason"]}``.
+    """
+    crashed = sorted(
+        r.analyzer for r in results if any(e.startswith(_CRASH_MARKERS) for e in r.errors)
+    )
+    parts = [f"{r.analyzer}: {r.errors[0]}" for r in results if r.errors]
+    parts += load_errors
+    if snap.truncated:
+        parts.append(f"snapshot: truncated at {len(snap.files)} files")
+    return {"crashed": crashed, "load_failures": list(load_errors), "incomplete": sorted(parts)}
+
+
+def _meta_list(report: Report, key: str) -> list[str]:
+    """Read a list of strings from the review's meta metrics.
+
+    Args:
+        report: Report.
+        key: Metric name.
+
+    Returns:
+        The strings (empty when absent or malformed).
+    """
+    value = report.metrics(META_ANALYZER).get(key)
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def incomplete_line(report: Report) -> str | None:
+    """Summarise the incomplete parts of a review in one stderr line.
+
+    Args:
+        report: Report.
+
+    Returns:
+        ``pa: N analyzers incomplete: name (reason), ...`` or ``None`` when complete.
+    """
+    parts = _meta_list(report, "incomplete")
+    if not parts:
+        return None
+    shown = []
+    for part in parts:
+        name, _, reason = part.partition(": ")
+        shown.append(f"{name} ({truncate(reason, _REASON_LIMIT)})")
+    return f"pa: {len(parts)} analyzers incomplete: {', '.join(shown)}"
 
 
 def cache_path(root: Path, env: Mapping[str, str]) -> Path:
@@ -365,7 +456,8 @@ def save_cache(root: Path, report: Report, env: Mapping[str, str] | None = None)
     """
     path = cache_path(root, os.environ if env is None else env)
     try:
-        return atomic_write_text(path, to_json(report_to_dict(report)) + "\n")
+        ensure_private_dir(path.parent)
+        return atomic_write_text(path, to_json(report_to_dict(report)) + "\n", private=True)
     except OSError:
         return None
 
@@ -390,17 +482,76 @@ def write_outputs(out_dir: Path, report: Report) -> tuple[Path, Path]:
 def exit_status(report: Report, fail_on: str) -> int:
     """Compute the exit status for ``--fail-on``.
 
+    A gate that silently passes because an analyzer crashed would be worse than no
+    gate, so a crash or load failure wins over the findings check.
+
     Args:
         report: Report.
         fail_on: ``high``, ``medium``, ``low`` or ``none``.
 
     Returns:
-        1 when any finding is at or above the threshold, else 0.
+        0 for ``none``; else 3 when an analyzer crashed or failed to load, 1 when any
+        finding is at or above the threshold, and 0 otherwise.
     """
     if fail_on == "none":
-        return 0
+        return EXIT_OK
+    if _meta_list(report, "crashed") or _meta_list(report, "load_failures"):
+        return EXIT_INCOMPLETE
     threshold = Severity(fail_on)
-    return int(any(at_least(f.severity, threshold) for f in report.findings))
+    found = any(at_least(f.severity, threshold) for f in report.findings)
+    return EXIT_FINDINGS if found else EXIT_OK
+
+
+def out_summary(report: Report, md: Path, js: Path) -> dict[str, object]:
+    """Build the short result printed when ``--out`` already holds the full report.
+
+    Args:
+        report: Report.
+        md: Written Markdown report.
+        js: Written JSON report.
+
+    Returns:
+        Report paths, counts by severity, stage, top findings and incomplete parts.
+    """
+    stage = report.stage
+    return {
+        "report": {"markdown": md.as_posix(), "json": js.as_posix()},
+        "total": len(report.findings),
+        "by_severity": severity_counts(report.findings),
+        "suppressed": report.suppressed,
+        "stage": None if stage is None else {k: stage.get(k) for k in ("stage", "label")},
+        "top_findings": [finding_to_dict(f) for f in top_findings(report.findings)],
+        "incomplete": _meta_list(report, "incomplete"),
+    }
+
+
+def summary_text(report: Report, md: Path) -> str:
+    """Render the ``--out`` summary for humans (a few lines instead of the whole report).
+
+    Args:
+        report: Report.
+        md: Written Markdown report.
+
+    Returns:
+        Text ending in a newline.
+    """
+    counts = severity_counts(report.findings)
+    tally = ", ".join(f"{k} {v}" for k, v in counts.items())
+    lines = [
+        f"Architecture review written to {md.as_posix()} (and {md.with_suffix('.json').name}).",
+        f"Findings: {len(report.findings)} ({tally}); suppressed {report.suppressed}",
+    ]
+    if report.stage is not None:
+        stage = report.stage
+        lines.append(f"Stage: {stage.get('stage', '?')} {stage.get('label') or ''}".rstrip())
+    top = top_findings(report.findings)
+    lines.append("Top findings:" if top else "Top findings: none")
+    lines += [
+        f"{i}. {f.severity.value.upper()} {f.rule_id} — {f.message}"
+        + (f" ({format_location(f.location)})" if f.location else "")
+        for i, f in enumerate(top, 1)
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def make_context(
@@ -511,13 +662,25 @@ def _run_scan(args: argparse.Namespace, out: TextIO) -> int:
         write_cache=False,
         with_stage=False,
         with_journey=False,
-        notes=load_errors,
+        load_errors=tuple(load_errors),
     )
     report = run_review(root, cfg, ctx, selected, options)
+    _warn_incomplete(report)
     if args.baseline == "write":
         return _baseline_written(args, out, root, report)
     _render(args, out, report, "scan")
     return exit_status(report, args.fail_on)
+
+
+def _warn_incomplete(report: Report) -> None:
+    """Tell the user on stderr which parts of the review are incomplete.
+
+    Args:
+        report: Report.
+    """
+    line = incomplete_line(report)
+    if line:
+        print(line, file=sys.stderr)
 
 
 def _run_review(args: argparse.Namespace, out: TextIO) -> int:
@@ -532,12 +695,17 @@ def _run_review(args: argparse.Namespace, out: TextIO) -> int:
     """
     root, cfg, baseline, ctx = _prepare(args)
     report = run_review(root, cfg, ctx, None, ReviewOptions(baseline=baseline))
+    _warn_incomplete(report)
     if args.baseline == "write":
         return _baseline_written(args, out, root, report)
     if args.out:
+        # The report is on disk: print a short summary, not kilobytes of Markdown.
         md, js = write_outputs(Path(args.out), report)
-        print(f"pa: wrote {md.as_posix()} and {js.as_posix()}", file=sys.stderr)
-    _render(args, out, report, "review")
+        fmt = output_format(args, "md")
+        summary = out_summary(report, md, js)
+        emit(out, command="review", fmt=fmt, result=summary, text=summary_text(report, md))
+    else:
+        _render(args, out, report, "review")
     return exit_status(report, args.fail_on)
 
 
@@ -553,7 +721,8 @@ def _common(parser: argparse.ArgumentParser, fail_on_default: str) -> None:
         "--fail-on",
         choices=FAIL_ON_CHOICES,
         default=fail_on_default,
-        help="exit 1 when a finding has this severity or higher",
+        help="exit 1 when a finding has this severity or higher (3 when an analyzer "
+        "crashed or failed to load)",
     )
     parser.add_argument(
         "--baseline",
@@ -575,6 +744,7 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         help="run selected analyzers and list findings",
         description="Run analyzers (all by default) and print findings. "
         f"Analyzers: all, {', '.join(ANALYZER_MODULES)}.",
+        epilog=EXIT_CODES_HELP,
     )
     scan.add_argument("analyzers", nargs="*", metavar="analyzer", help="analyzer names or 'all'")
     _common(scan, "none")
@@ -585,7 +755,12 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         help="full review: all analyzers + evolution stage + journey; caches the result",
         description="Run every analyzer, attach the evolution stage and journey status, "
         "and cache the report in the plugin home directory.",
+        epilog=EXIT_CODES_HELP,
     )
-    rev.add_argument("--out", help="also write architecture-review.md/.json into this directory")
+    rev.add_argument(
+        "--out",
+        help="write architecture-review.md/.json into this directory and print only a "
+        "short summary (counts, stage, top findings, report paths)",
+    )
     _common(rev, "none")
     rev.set_defaults(func=_run_review)

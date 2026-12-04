@@ -1058,17 +1058,21 @@ _PIP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PYPROJECT_STRING = re.compile(
     r"[\"']([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]\"']*\])?\s*(?:[<>=!~;@ ]|[\"'])"
 )
-_PYPROJECT_KEY = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*[\"'{]", re.MULTILINE)
+# ReDoS: line-anchored patterns use ``[ \t]*``; ``^\s*`` spans newlines and goes quadratic on
+# runs of blank lines (a regex cannot be interrupted by the review deadline).
+_PYPROJECT_KEY = re.compile(r"^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*=[ \t]*[\"'{]", re.MULTILINE)
 _NUGET = re.compile(r"(?:Include|Update)\s*=\s*\"([^\"]+)\"")
 _MAVEN = re.compile(r"<artifactId>\s*([^<\s]+)\s*</artifactId>")
 _GRADLE = re.compile(r"[\"']([\w.-]+):([\w.-]+)(?::[^\"'\s]*)?[\"']")
-_GOMOD = re.compile(r"^\s*(?:require\s+)?([\w.-]+\.[a-z]{2,}/\S+)\s+v\d", re.MULTILINE | re.I)
+_GOMOD = re.compile(
+    r"^[ \t]*(?:require[ \t]+)?([\w.-]+\.[a-z]{2,}/\S+)[ \t]+v\d", re.MULTILINE | re.I
+)
 _TF_RESOURCE = re.compile(r"\bresource\s+\"([a-z0-9_]+)\"")
 _TF_IMAGE = re.compile(r"\bimage\s*[=:]\s*\"([^\"]+)\"")
-_CHART_DEP = re.compile(r"^\s*-\s*name:\s*[\"']?([\w.-]+)", re.MULTILINE)
-_IMAGE_LINE = re.compile(r"^\s*(?:-\s*)?image:\s*[\"']?([^\s\"'#]+)", re.MULTILINE)
-_KIND_LINE = re.compile(r"^\s*kind:\s*[\"']?(\w+)", re.MULTILINE)
-_CNPG = re.compile(r"^\s*apiVersion:\s*postgresql\.cnpg\.io", re.MULTILINE)
+_CHART_DEP = re.compile(r"^[ \t]*-[ \t]*name:[ \t]*[\"']?([\w.-]+)", re.MULTILINE)
+_IMAGE_LINE = re.compile(r"^[ \t]*(?:-[ \t]*)?image:[ \t]*[\"']?([^\s\"'#]+)", re.MULTILINE)
+_KIND_LINE = re.compile(r"^[ \t]*kind:[ \t]*[\"']?(\w+)", re.MULTILINE)
+_CNPG = re.compile(r"^[ \t]*apiVersion:[ \t]*postgresql\.cnpg\.io", re.MULTILINE)
 _ASPIRE_ADD = re.compile(r"\.Add(\w+?)(?:Container)?\s*(?:<[^>]*>)?\s*\(")
 
 
@@ -1595,7 +1599,7 @@ _SPRING_GRADLE = re.compile(
     r"|apply\s+plugin:\s*[\"']org\.springframework\.boot[\"'])"
 )
 _TEMPLATE_WORKLOAD = re.compile(
-    r"^\s*kind:\s*(?:Deployment|StatefulSet|DaemonSet|CronJob|Rollout)\b", re.MULTILINE
+    r"^[ \t]*kind:[ \t]*(?:Deployment|StatefulSet|DaemonSet|CronJob|Rollout)\b", re.MULTILINE
 )
 
 
@@ -3166,7 +3170,7 @@ _CI_WHOLESALE = re.compile(
     r"|docker(?:-|\s+)compose\s+(?:-f\s+\S+\s+)*(?:up|push|build)(?:\s+-\S+)*\s*$"
 )
 _CI_PATH_FILTER = re.compile(
-    r"(?m)^\s*(?:-\s*)?(?:changes|paths|changesets|includePaths):|path-filtering"
+    r"(?m)^[ \t]*(?:-[ \t]*)?(?:changes|paths|changesets|includePaths):|path-filtering"
     r"|changeset\s*[\"']"
 )
 _BOT = re.compile(r"(?i)\[bot\]|dependabot|renovate|github-actions|bot@")

@@ -41,6 +41,8 @@ AUTOMATIONS: tuple[str, ...] = ("continuous-delivery", "continuous-deployment")
 """Automation levels of Step 5, simplest first."""
 SKILL_KEYS: tuple[str, ...] = STRATEGIES + AUTOMATIONS
 """Rows of the Step 5 team skill matrix."""
+PLATFORMS: tuple[str, ...] = ("kubernetes", "ecs", "app-service", "vm", "paas-single", "unknown")
+"""Where production runs (``decide release`` answer ``platform``)."""
 MAX_ERRORS = 20
 """Validation stops collecting after this many problems (keeps messages readable)."""
 
@@ -194,6 +196,38 @@ RELEASE_ANSWERS_SCHEMA: Schema = _schema(
                 "observability": _FLAG,
                 "deploys_per_month": {"type": "number", "minimum": 0},
                 "downtime_per_deploy_min": {"type": "number", "minimum": 0},
+                "platform": {
+                    "type": "string",
+                    "enum": list(PLATFORMS),
+                    "description": (
+                        "where production runs; kubernetes, ecs and app-service roll "
+                        "instances natively"
+                    ),
+                },
+                "operating_window": {
+                    **_object(
+                        {
+                            "hours_per_day": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 24,
+                            },
+                            "days_per_week": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 7,
+                            },
+                        }
+                    ),
+                    "description": (
+                        "hours the SLA covers (defaults 24 and 7); downtime outside them "
+                        "does not count"
+                    ),
+                },
+                "deploy_outside_window": {
+                    "type": "boolean",
+                    "description": "basic deploys run outside the operating window",
+                },
             }
         ),
     }

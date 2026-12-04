@@ -2,7 +2,7 @@
 description: "Find your evolution stage, spot over- or under-engineering, pick the smallest next step; writes evolution.md."
 argument-hint: "[what changed, with numbers]"
 disable-model-invocation: true
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Agent, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
 ---
 
 # /pragmatic-arch:evolve — Step 7
@@ -17,7 +17,7 @@ record template). Add `pragmatic-arch:scaling-ladder` for performance or capacit
 
 ## Inputs
 - `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" stage --path .` — repo signals; they are proxies.
-- §D blocks under `docs/architecture/`: `environment` (rps, team, budget), `deployment`
+- The `pragmatic-arch` blocks under `docs/architecture/`: `environment` (rps, team, budget), `deployment`
   (revisit triggers), `drivers` (key drivers), `release`, and the previous `stage` block in
   `evolution.md`.
 - Brownfield: launch agent `pragmatic-arch:evolution-reviewer` **in the background** with the

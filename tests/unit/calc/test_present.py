@@ -32,6 +32,7 @@ from pragmatic_arch.calc.present import (
 )
 from pragmatic_arch.calc.sheet import Sheet
 from pragmatic_arch.calc.sla import (
+    OperatingWindow,
     composite,
     downtime_budget,
     downtime_cost,
@@ -53,6 +54,26 @@ def test_downtime_sheet_has_minutes_column_and_convention_source() -> None:
     assert table.headers[:3] == ("Availability", "Year", "Year (min)")
     assert table.rows[0][:3] == ("99.9%", "8h 41m 37.75s", "521.63")
     assert sources(sheet)["Convention"] == BOOK
+
+
+def test_sheets_show_the_operating_window() -> None:
+    window = OperatingWindow(14, 6)
+    sheet = downtime_sheet(downtime_table([99.9], window=window))
+    assert facts(sheet)["Operating window"] == "14 h a day, 6 days a week (50% of the calendar)"
+    assert sources(sheet)["Operating window"] == PLUGIN
+    assert sheet.tables[0].headers[-1] == "Operating day"
+    assert "Operating window" not in facts(downtime_sheet(downtime_table([99.9])))
+    outside = budget_sheet(downtime_budget(99.9, 20, 5, window=window, deploys_outside_window=True))
+    assert facts(outside)["Operating window"].startswith("14 h a day")
+    assert facts(outside)["Deployments"] == (
+        "20 \u00d7 5 min outside the operating window (nightly gap 600 min) = 0 min counted"
+    )
+    assert facts(outside)["Deployments that fit"].startswith("unlimited")
+    assert facts(outside)["Operating time per month"] == "15d 5h (year / 12)"
+    assert "Month length" not in facts(outside)
+    inside = budget_sheet(downtime_budget(99.9, 20, 5, window=window))
+    assert facts(inside)["Deployments"] == "20 \u00d7 5 min = 100 min"
+    assert "Operating window" not in facts(budget_sheet(downtime_budget(99.9, 2, 5)))
 
 
 def test_composite_sheet_working_and_verdicts() -> None:

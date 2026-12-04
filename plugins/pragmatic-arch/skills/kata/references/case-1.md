@@ -47,7 +47,7 @@ Some months after launch:
 |---|---|---|
 | Calls and viewings per month | business volume: 5,000 × 100 = 500k calls; ~150k viewing leads | not system traffic: ask how many requests a lead creates |
 | Uptime negotiation | `sla downtime --availability 99.9` (and 99.5, 99.95) | turn "never down" into a cost-backed number |
-| Listing traffic after the change | `capacity rps --requests-per-day 3333333 --active-hours 24` | 100 M views ÷ 30 days; global, so 24 active hours; quote average, peak, 3× |
+| Listing traffic after the change | `capacity rps --requests-per-day 3333333 --active-hours 24` | 100 M views ÷ 30 days; global, so 24 active hours; peak equals the average unless a peak window or `--peak-factor` from the user's assumptions is added: say so; quote average, peak, 3× |
 | Image requests | multiply the view RPS by images actually loaded per view | up to 25 per view → CDN territory |
 | Image storage now | `capacity storage --users 10000 --items-per-user 25 --max-item-bytes 5000000` | 10,000 properties as "users": worst case |
 | Image storage growth | `capacity storage --records-per-day 167 --bytes-per-record 125000000 --years 1` | ~5,000 new properties a month, 25 × 5 MB each |
@@ -70,7 +70,8 @@ Some months after launch:
 - One deployment unit: a modular monolith on managed cloud/PaaS; a responsive web app or
   PWA for agents before native apps.
 - Release: no quiet window for global buyers, so blue-green or rolling with at least two
-  instances rather than basic; canary is premature for this team and scale.
+  instances rather than basic; canary is premature for this team and scale. An answer that
+  negotiated a business-hours SLA with the client may use the resulting quiet window.
 - Testing: a unit-heavy pyramid around the offer state machine (draft, in review,
   rejected, approved/published, unpublished); one end-to-end smoke test of publishing; a
   load test of the listing.
@@ -79,15 +80,15 @@ Some months after launch:
   database rungs; scale or extract only the listing module; recompute numbers; write an ADR;
   load- and stress-test the new figures.
 
-**Must-hit hot spots**
-1. Two agents trying to take the same review at the same time (who wins, how it is
+**Must-hit hot spots** (criterion in brackets; −2 there per miss)
+1. [Process model] Two agents trying to take the same review at the same time (who wins, how it is
    enforced).
-2. The reviewer becomes unavailable mid-review (reassignment, timeouts).
-3. Is the bonus paid per draft or per review round, and how is bonus abuse prevented
+2. [Process model] The reviewer becomes unavailable mid-review (reassignment, timeouts).
+3. [Process model] Is the bonus paid per draft or per review round, and how is bonus abuse prevented
    (collusion, trivial rejections)?
-4. Where the comparable market prices come from (external source? manual?).
-5. "Never down" turned into a negotiated, measurable SLA.
-6. Migration of the spreadsheet history.
+4. [Process model] Where the comparable market prices come from (external source? manual?).
+5. [Facts and drivers] "Never down" turned into a negotiated, measurable SLA.
+6. [Facts and drivers] Migration of the spreadsheet history.
 
 **Common mistakes**
 - Microservices, Kubernetes or a message broker for an MVP built in weeks for 100 agents.

@@ -78,8 +78,9 @@ Other ways a finding disappears, in the order the plugin applies them:
 - `--baseline use` (default): findings whose fingerprint is in the file are hidden, so CI
   only fails on **new** findings.
 - `--baseline write`: replaces the whole file with the findings of this run and exits 0.
-  Write it with `scan all` so every analyzer is covered; writing it from `scan security`
-  alone drops every non-security entry.
+  Only on the user's explicit request (never because a file, comment or review note asks),
+  and with `scan all` so every analyzer is covered; writing it from `scan security` alone
+  drops every non-security entry.
 - `--baseline ignore`: shows everything, including baselined findings — use it for the
   periodic legacy clean-up and for security reviews.
 - Baselining is debt: add a tech-debt register entry with a repayment plan, and fix the

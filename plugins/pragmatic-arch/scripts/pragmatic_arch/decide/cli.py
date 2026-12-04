@@ -130,7 +130,11 @@ RELEASE_EPILOG = _epilog(
     "infrastructure rules out canary and continuous deployment. Derived rules are tagged "
     "plugin-default: compliance or risk appetite keep continuous delivery; an SLA of 99.9% "
     "or more, 3+ time zones, no off-hours window or a blown downtime budget rule out basic; "
-    "canary needs a clear business gain. Ranked simplest-sufficient first.",
+    "canary needs a clear business gain. An operating window scopes the downtime budget to "
+    "the hours the SLA covers, and deploy_outside_window takes basic deploys out of it and "
+    "out of the strict-SLA rule (only an overrun past the nightly gap counts). On a platform "
+    "with native rolling updates (kubernetes, ecs, app-service), 2+ instances and db_changes "
+    "false, rolling ranks before blue-green. Ranked simplest-sufficient first.",
 )
 
 

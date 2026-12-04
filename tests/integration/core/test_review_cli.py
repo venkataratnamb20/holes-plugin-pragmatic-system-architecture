@@ -123,7 +123,10 @@ def test_scan_all_wins_over_individual_names(project: Path) -> None:
 
 @pytest.mark.parametrize(("fail_on", "expected"), [("high", 1), ("low", 1), ("none", 0)])
 def test_scan_fail_on(project: Path, fail_on: str, expected: int) -> None:
-    assert _pa("scan", "--path", str(project), "--fail-on", fail_on)[0] == expected
+    # Only "security" and "holism" exist in the fake registry: name them, or the other
+    # analyzers fail to load and the exit status becomes 3 (incomplete review).
+    argv = ("scan", "security", "holism", "--path", str(project), "--fail-on", fail_on)
+    assert _pa(*argv)[0] == expected
 
 
 def test_scan_text_format(project: Path) -> None:
@@ -176,10 +179,9 @@ def test_corrupt_baseline_is_a_usage_error_unless_ignored(project: Path) -> None
 
 def test_review_writes_cache_and_outputs(project: Path, tmp_path: Path) -> None:
     out_dir = tmp_path / "report"
-    code, out, err = _pa("review", "--path", str(project), "--out", str(out_dir))
+    code, out, _ = _pa("review", "--path", str(project), "--out", str(out_dir))
     assert code == 0
-    assert "# Architecture review" in out
-    assert "wrote" in err
+    assert "Architecture review written to" in out
     cache = json.loads(review.cache_path(project, os.environ).read_text(encoding="utf-8"))
     assert not (project / ".pragmatic-arch").exists()
     assert cache["summary"]["total"] == 2
@@ -211,7 +213,8 @@ def test_review_inline_suppression_and_disabled_rules(project: Path) -> None:
     (project / ".pragmatic-arch.json").write_text(
         '{"disabled_rules": ["SEC-LOG"]}', encoding="utf-8"
     )
-    code, out, _ = _pa("--format", "json", "review", "--path", str(project), "--fail-on", "low")
+    argv = ("--format", "json", "scan", "security", "--path", str(project), "--fail-on", "low")
+    code, out, _ = _pa(*argv)
     assert code == 0
     result = json.loads(out)["result"]
     assert result["summary"]["total"] == 0
@@ -263,3 +266,44 @@ def test_review_of_a_real_git_repository_uses_the_git_listing(
     paths = [f["location"]["path"] for f in json.loads(out)["result"]["results"][0]["findings"]]
     assert code == 0
     assert paths == ["app/db.py"]
+
+
+def test_incomplete_analyzers_are_reported_on_stderr_and_exit_3(project: Path) -> None:
+    code, _, err = _pa("scan", "--path", str(project))
+    assert code == 0
+    assert "analyzers incomplete: " in err
+    assert "modules (not available" in err
+    code, _, _ = _pa("scan", "--path", str(project), "--fail-on", "high")
+    assert code == review.EXIT_INCOMPLETE == 3
+    code, _, err = _pa("scan", "security", "--path", str(project), "--fail-on", "high")
+    assert code == 1
+    assert "incomplete" not in err
+
+
+@pytest.mark.parametrize("command", ["review", "scan"])
+def test_review_and_scan_help_document_exit_code_3(command: str) -> None:
+    code, out, _ = _pa(command, "--help")
+    assert code == 0
+    assert "3 when --fail-on is not none and an analyzer crashed or failed to load" in " ".join(
+        out.split()
+    )
+
+
+def test_review_out_prints_a_short_summary_instead_of_the_report(
+    project: Path, tmp_path: Path
+) -> None:
+    out_dir = tmp_path / "report"
+    code, out, _ = _pa("review", "--path", str(project), "--out", str(out_dir))
+    assert code == 0
+    assert "## Findings by analyzer" not in out
+    assert (out_dir / "architecture-review.md").as_posix() in out
+    assert "high 1" in out
+    assert "low 1" in out
+    assert "SEC-SQLI" in out
+    assert len(out) < 2_000
+    code, out, _ = _pa("--format", "json", "review", "--path", str(project), "--out", str(out_dir))
+    summary = json.loads(out)["result"]
+    assert summary["report"]["markdown"] == (out_dir / "architecture-review.md").as_posix()
+    assert summary["by_severity"]["high"] == 1
+    assert [f["rule_id"] for f in summary["top_findings"]] == ["SEC-SQLI", "SEC-LOG"]
+    assert "results" not in summary

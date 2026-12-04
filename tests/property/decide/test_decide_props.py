@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from hypothesis import given
 from hypothesis import strategies as st
 
+from pragmatic_arch.calc.sla import OperatingWindow
 from pragmatic_arch.core.artifacts import Block
 from pragmatic_arch.core.model import CATEGORIES, sort_findings
 from pragmatic_arch.decide import deployment_matrix as dm
@@ -15,11 +16,12 @@ from pragmatic_arch.decide import release_rules as rr
 from pragmatic_arch.decide.drivers_lint import lint, parse_drivers
 from pragmatic_arch.decide.schemas import (
     DEPLOYMENT_ANSWERS_SCHEMA,
+    PLATFORMS,
     RELEASE_ANSWERS_SCHEMA,
     AnswersError,
     validate,
 )
-from pragmatic_arch.decide.sla_budget import yearly_downtime
+from pragmatic_arch.decide.sla_budget import window_gap_minutes, window_share, yearly_downtime
 
 _scores = st.integers(min_value=0, max_value=2)
 _module_names = st.sampled_from(["a", "b", "c", "d", "e"])
@@ -141,6 +143,17 @@ def test_parsers_only_raise_answers_errors(raw: object) -> None:
     assert isinstance(validate(raw, DEPLOYMENT_ANSWERS_SCHEMA), tuple)
 
 
+def _consistent_window(answers: Mapping[str, object]) -> bool:
+    """Drop contradictory window answers (parse_answers rejects them by design)."""
+    if not answers.get("deploy_outside_window"):
+        return True
+    window = answers.get("operating_window")
+    if not isinstance(window, Mapping) or answers.get("off_hours_window") is False:
+        return False
+    hours, days = window.get("hours_per_day", 24), window.get("days_per_week", 7)
+    return window_gap_minutes(float(hours), float(days)) > 0
+
+
 _release = st.fixed_dictionaries(
     {},
     optional={
@@ -157,8 +170,13 @@ _release = st.fixed_dictionaries(
         "observability": st.booleans(),
         "deploys_per_month": st.integers(0, 60),
         "downtime_per_deploy_min": st.integers(0, 240),
+        "platform": st.sampled_from(PLATFORMS),
+        "operating_window": st.fixed_dictionaries(
+            {}, optional={"hours_per_day": st.integers(1, 24), "days_per_week": st.integers(1, 7)}
+        ),
+        "deploy_outside_window": st.booleans(),
     },
-)
+).filter(_consistent_window)
 
 
 def _fallback(pct: float) -> tuple[float, str]:
@@ -248,3 +266,21 @@ def test_docs_inference_never_crashes_and_yields_valid_answers(
     release_inference = docs.infer_release(found)
     assert validate(deployment_inference.answers, DEPLOYMENT_ANSWERS_SCHEMA) == ()
     assert validate(release_inference.answers, RELEASE_ANSWERS_SCHEMA) == ()
+
+
+@given(st.floats(0.01, 24), st.floats(0.01, 7))
+def test_window_arithmetic_matches_the_calculator(hours: float, days: float) -> None:
+    window = OperatingWindow(hours, days)
+    assert abs(window_share(hours, days) - window.share) <= 1e-12
+    assert window_gap_minutes(hours, days) == window.gap_minutes
+
+
+@given(answers=_release)
+def test_deploying_outside_the_window_never_eliminates_more(answers: dict[str, object]) -> None:
+    windowed = {**answers, "operating_window": {"hours_per_day": 14, "days_per_week": 6}}
+    windowed.pop("deploy_outside_window", None)
+    if windowed.get("off_hours_window") is False:
+        windowed.pop("off_hours_window")
+    inside = _allowed(rr.evaluate(windowed, downtime=_fallback))
+    outside = _allowed(rr.evaluate({**windowed, "deploy_outside_window": True}, downtime=_fallback))
+    assert inside <= outside

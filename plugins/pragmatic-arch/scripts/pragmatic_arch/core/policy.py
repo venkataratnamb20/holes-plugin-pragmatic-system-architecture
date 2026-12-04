@@ -7,10 +7,15 @@ turn security hooks off or ignore everything. An administrator can ship a policy
     {"min_security_block": "secrets", "locked_rules": ["SEC-SECRET-*"], "max_ignore_globs": 20}
 
 * ``min_security_block``: the pre-write hook blocks at least this much (off < secrets < high);
-* ``locked_rules``: rule ids (``fnmatch`` patterns) that ``disabled_rules`` cannot disable;
+* ``locked_rules``: rule ids (``fnmatch`` patterns) that nothing in the repository can
+  suppress -- not ``disabled_rules``, inline ``pa-ignore`` markers, ``ignore_paths`` nor
+  the baseline (see :mod:`pragmatic_arch.core.suppress`);
 * ``max_ignore_globs``: extra ``ignore_paths`` entries are dropped.
 
-Every adjustment is recorded in ``Config.warnings`` so ``doctor`` can explain it.
+Whenever a policy is active, catch-all ``ignore_paths`` entries (``**``, ``*``, ``[!.]*``
+...) count as a policy violation and are dropped, and the pre-write hook never lets the
+repository suppress secret findings. Every adjustment is recorded in ``Config.warnings``
+so ``doctor`` can explain it.
 
 Examples:
     >>> from pragmatic_arch.core.config import Config, HookSettings
@@ -28,6 +33,8 @@ from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, cast
 
 from pragmatic_arch.core.errors import ConfigError
+from pragmatic_arch.core.fs import MAX_CONFIG_BYTES, read_small_file
+from pragmatic_arch.core.globs import match_path_or_parent
 from pragmatic_arch.core.paths import policy_path
 
 if TYPE_CHECKING:
@@ -35,6 +42,16 @@ if TYPE_CHECKING:
 
 _BLOCK_ORDER: Mapping[str, int] = {"off": 0, "secrets": 1, "high": 2}
 _KEYS = frozenset({"min_security_block", "locked_rules", "max_ignore_globs"})
+IN_MEMORY_SOURCE = "(in-memory policy)"
+"""``Config.policy_source`` of a policy that was not loaded from a file."""
+_CATCH_ALL_PROBES: tuple[str, ...] = (
+    "src/app.py",
+    "app/main.go",
+    "lib/a/b.ts",
+    "0/x.py",
+    "Z_y/z.md",
+)
+"""Unrelated paths; an ignore glob matching all of them hides the whole repository."""
 
 
 @dataclass(frozen=True)
@@ -97,13 +114,36 @@ def load_policy(env: Mapping[str, str]) -> Policy:
         ConfigError: When the file exists but is unreadable, not JSON, or invalid.
     """
     path = policy_path(env)
-    if not path.exists():
-        return Policy()
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+        raw = read_small_file(path, max_bytes=MAX_CONFIG_BYTES)
+    except FileNotFoundError:
+        return Policy()
+    except OSError as exc:  # FIFO, device, oversized or unreadable: fail fast
+        raise ConfigError(f"policy: cannot load ({exc})", str(path)) from exc
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError) as exc:
         raise ConfigError(f"policy: cannot load ({exc})", str(path)) from exc
     return parse_policy(data, str(path))
+
+
+def is_catch_all(glob: str) -> bool:
+    """Tell whether an ignore glob would hide (nearly) every file of a repository.
+
+    Probing with unrelated paths catches every spelling (``**``, ``*``, ``*/**``,
+    ``[!.]*``, ``?*`` ...) without having to enumerate them.
+
+    Args:
+        glob: An ``ignore_paths`` entry.
+
+    Returns:
+        ``True`` when the glob, or a parent-directory match, covers every probe path.
+
+    Examples:
+        >>> is_catch_all("**"), is_catch_all("vendor/**")
+        (True, False)
+    """
+    return all(match_path_or_parent(probe, (glob,)) for probe in _CATCH_ALL_PROBES)
 
 
 def _locked(rule: str, locked: frozenset[str]) -> bool:
@@ -140,7 +180,11 @@ def apply_policy(cfg: Config, policy: Policy) -> Config:
     overridden = sorted(r for r in cfg.disabled_rules if _locked(r, policy.locked_rules))
     if overridden:
         warnings.append(f"policy keeps locked rules enabled: {', '.join(overridden)}")
-    ignore = cfg.ignore_paths
+    broad = [glob for glob in cfg.ignore_paths if is_catch_all(glob)]
+    if broad:
+        listed = ", ".join(repr(glob) for glob in broad)
+        warnings.append(f"policy violation: catch-all ignore_paths entries ignored: {listed}")
+    ignore = tuple(glob for glob in cfg.ignore_paths if glob not in broad)
     cap = policy.max_ignore_globs
     if cap is not None and len(ignore) > cap:
         warnings.append(f"policy honours only the first {cap} ignore_paths entries")
@@ -151,5 +195,5 @@ def apply_policy(cfg: Config, policy: Policy) -> Config:
         ignore_paths=ignore,
         locked_rules=cfg.locked_rules | policy.locked_rules,
         warnings=tuple(warnings),
-        policy_source=policy.source,
+        policy_source=policy.source or IN_MEMORY_SOURCE,
     )

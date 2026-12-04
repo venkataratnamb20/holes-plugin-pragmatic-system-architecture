@@ -26,7 +26,11 @@ The stage follows the driver under the most pressure. This tie-break is a plugin
 addition, labelled as such in the output: performance → stage 3, maintainability caused
 by team or code organisation → stage 2, maintainability caused by business-rule
 complexity in one module → stage 4; equal pressure picks the lower stage (the smallest
-next step). Modules can be in different stages (:attr:`StageAssessment.per_module`).
+next step). Coupled deployment units that already run apart also place the system at
+stage 3, but as *coupling* pressure (deployment shape), never as performance pressure:
+without performance evidence the stage-3 advice is "measure first, then decouple or fold
+back", not latency tuning. Modules can be in different stages
+(:attr:`StageAssessment.per_module`).
 
 The assessment also carries the book's per-stage record (:class:`StageRecord`, R3 §1 P0):
 what changed, the Performance/Complexity/Maintainability snapshot, the focus driver, the
@@ -120,15 +124,24 @@ _TITLES: Mapping[str, str] = {area_key(c): c for c in PROBLEM_CATEGORIES}
 """Kebab category → book spelling for display."""
 
 TIE_BREAK = (
-    "The stage follows the driver under the most pressure: performance → stage 3, "
-    "maintainability from team or code organisation → stage 2, maintainability from "
-    "business-rule complexity in one module → stage 4; equal pressure picks the lower "
-    f"stage (smallest next step). {PLUGIN_DEFAULT}"
+    "The stage follows the driver under the most pressure: performance, or coupling of "
+    "deployment units that already run apart, → stage 3; maintainability from team or code "
+    "organisation → stage 2; maintainability from business-rule complexity in one module → "
+    "stage 4; equal pressure picks the lower stage (smallest next step). "
+    f"{PLUGIN_DEFAULT}"
 )
 """The tie-break rule; a plugin addition, not the book's."""
 
 MIN_PRESSURE = 1.0
 """Pressure a driver needs before the system leaves stage 1 (plugin default)."""
+
+COUPLING_SIGNALS: frozenset[str] = frozenset({"distributed"})
+"""Stage-3 position markers that measure deployment shape (coupling), not performance."""
+
+RELATIONAL_DATABASES: frozenset[str] = frozenset(
+    {"postgres", "mysql", "sqlserver", "oracle", "sqlite", "cockroachdb", "rds", "cloudsql"}
+)
+"""Canonical names of relational databases; the primary one is never over-engineering."""
 
 ANSWER_KEYS: tuple[str, ...] = (
     "team_size",
@@ -731,6 +744,10 @@ def _team_signals(inp: Inputs) -> Iterable[Signal]:
             yield Signal(
                 "active-authors", authors, 2, weight, "repo", text, "Team structure", _ADDED
             )
+        elif authors == 0 and team is None:
+            # No commits in the window (dormant or legacy repo): absence of data, not a team.
+            text = "no commits in 90 days (dormant or legacy repository): team size unknown"
+            yield Signal("active-authors", 0, 1, 0.0, "repo", text, None, _ADDED)
         elif authors <= 5 and team is None:
             yield Signal("active-authors", authors, 1, 1.0, "repo", f"{authors} active authors")
     merges = inp.answers.merge_conflicts_per_week
@@ -1008,6 +1025,37 @@ def _score(parts: Iterable[tuple[float, str]]) -> Score:
     return Score(value, level, tuple(e for _, e in items))
 
 
+def _people(inp: Inputs) -> float | None:
+    """Return the team size: the known one, else recent authors when anyone committed.
+
+    Zero recent authors means "no commits in the window" (a dormant or legacy
+    repository), which says nothing about the team, so it is unknown rather than small.
+
+    Args:
+        inp: Rule inputs.
+
+    Returns:
+        People, or ``None`` when unknown.
+    """
+    team, _ = inp.known("team_size")
+    if team is not None:
+        return team
+    return float(inp.obs.authors) if inp.obs.authors else None
+
+
+def _optional_infra(infra: Sequence[str]) -> tuple[str, ...]:
+    """Drop the primary datastore: one relational database is never over-engineering.
+
+    Args:
+        infra: Infrastructure components (sorted canonical names).
+
+    Returns:
+        The components that are optional at stage 1.
+    """
+    primary = next((name for name in infra if name in RELATIONAL_DATABASES), None)
+    return tuple(name for name in infra if name != primary)
+
+
 def _over_engineering(inp: Inputs) -> Score:
     """Score "too complex from the start" (book Step 7 pitfall, about half of projects).
 
@@ -1018,11 +1066,11 @@ def _over_engineering(inp: Inputs) -> Score:
         The score.
     """
     obs = inp.obs
-    team, _ = inp.known("team_size")
-    people = team if team is not None else obs.authors
+    people = _people(inp)
     rps, _ = inp.known("rps_avg")
     deployables = obs.deployables or 0
     quiet = (rps is not None and rps < 50) or (rps is None and people is not None and people <= 5)
+    optional = _optional_infra(obs.infra)
     parts = [
         (
             0.35 * bool(obs.count("DEP-OVERENGINEERING")),
@@ -1030,11 +1078,11 @@ def _over_engineering(inp: Inputs) -> Score:
         ),
         (
             0.3 * (people is not None and deployables >= 2 and deployables > people),
-            f"{deployables} deployables for {people} people",
+            f"{deployables} deployables for {people or 0:g} people",
         ),
         (
-            min(0.3, 0.1 * len(obs.infra)) * quiet,
-            f"infrastructure ({', '.join(obs.infra)}) at low load or with a small team",
+            min(0.3, 0.1 * len(optional)) * quiet,
+            f"infrastructure ({', '.join(optional)}) at low load or with a small team",
         ),
         (0.2 * bool(obs.count("DEP-DISTRIBUTED-MONOLITH")), "distributed monolith"),
         (0.1 * bool(obs.count("DEP-SYNC-CHAIN", "MOD-SELF-HTTP")), "synchronous call chains"),
@@ -1071,8 +1119,7 @@ def _under_evolution(inp: Inputs) -> Score:
         The score.
     """
     obs = inp.obs
-    team, _ = inp.known("team_size")
-    people = team if team is not None else obs.authors
+    people = _people(inp) or 0
     rpm = obs.releases_per_month
     no_modules = obs.analyzers >= {"modules"} and len(obs.module_names) <= 1
     # The history analyzer flags rare releases even when no tag exists to compute a rate.
@@ -1080,7 +1127,7 @@ def _under_evolution(inp: Inputs) -> Score:
     cadence = f"{rpm:g} releases a month" if rpm is not None else "rare or no release tags"
     tests = _test_gap(obs)
     parts = [
-        (0.25 * (no_modules and (people or 0) >= 8), f"no module boundaries for {people} people"),
+        (0.25 * (no_modules and people >= 8), f"no module boundaries for {people:g} people"),
         (0.2 * bool(obs.cycles), "module dependency cycles"),
         (0.15 * (obs.count(*_BOUNDARY_RULES) >= 3), "imports bypass module boundaries"),
         (0.15 * bool(obs.count("MOD-GOD-MODULE")), "a god module"),
@@ -1508,8 +1555,44 @@ def _level(bad: float, worse_is_high: bool) -> str:
     return _LEVELS[2 - index] if worse_is_high else _LEVELS[index]
 
 
+def _driver_pressure(signals: Sequence[Signal]) -> dict[str, float]:
+    """Sum signal weights per driver; deployment shape counts as coupling, not performance.
+
+    Args:
+        signals: All signals.
+
+    Returns:
+        ``maintainability``, ``performance``, ``complexity`` and ``coupling`` pressure.
+    """
+    totals = dict.fromkeys(("maintainability", "performance", "complexity", "coupling"), 0.0)
+    for s in signals:
+        if s.signal in COUPLING_SIGNALS:
+            totals["coupling"] += s.weight
+        elif s.points_to_stage in (2, 3, 4):
+            totals[str(FOCUS[s.points_to_stage])] += s.weight
+    return totals
+
+
+def _focus(stage: int, drivers: Mapping[str, float]) -> str | None:
+    """Name the driver the stage restores.
+
+    At stage 3, coupled deployment units with more pressure than any performance evidence
+    make coupling the focus: the units need decoupling decisions, not latency tuning.
+
+    Args:
+        stage: Assessed stage.
+        drivers: Pressure per driver.
+
+    Returns:
+        The focus driver (``None`` at stage 1).
+    """
+    if stage == 3 and drivers["coupling"] > drivers["performance"]:
+        return "coupling"
+    return FOCUS[stage]
+
+
 def _drivers(
-    pressure: Mapping[int, float],
+    pressure: Mapping[str, float],
     over: Score,
     under: Score,
     previous: Mapping[str, object] | None,
@@ -1517,7 +1600,7 @@ def _drivers(
     """Build the P/C/M snapshot with trends against the previous record.
 
     Args:
-        pressure: Pressure per stage (2: maintainability, 3: performance, 4: complexity).
+        pressure: Pressure per driver (coupling does not lower the performance level).
         over: Over-engineering score.
         under: Under-evolution score.
         previous: Previous stage record.
@@ -1526,9 +1609,11 @@ def _drivers(
         Driver name → level and trend.
     """
     levels = {
-        "performance": _level(pressure[3], worse_is_high=False),
-        "complexity": _level(max(pressure[4], over.score * 1.5), worse_is_high=True),
-        "maintainability": _level(max(pressure[2], under.score * 1.5), worse_is_high=False),
+        "performance": _level(pressure["performance"], worse_is_high=False),
+        "complexity": _level(max(pressure["complexity"], over.score * 1.5), worse_is_high=True),
+        "maintainability": _level(
+            max(pressure["maintainability"], under.score * 1.5), worse_is_high=False
+        ),
     }
     raw = previous.get("drivers") if previous else None
     old = {area_key(str(k)): v for k, v in raw.items()} if isinstance(raw, Mapping) else {}
@@ -1620,45 +1705,9 @@ def _plan(
         ``(actions, decisions)``.
     """
     categories = {s.category for s in signals if s.category and s.weight > 0}
-    a, obs = inp.answers, inp.obs
+    a = inp.answers
     if stage == 3:
-        hot = _hot(a, obs)
-        if any(s.signal == "distributed" for s in signals):
-            extract = (
-                "The units already run apart: make each one independent (a versioned "
-                "building-blocks package with plumbing only, an external broker with "
-                "outbox/inbox, no direct HTTP between units), or fold back the units the "
-                "migration P&L (`pa economics payback`) does not justify."
-            )
-            deploy = (
-                "Decouple the deployed units (own data, broker, versioned package) or fold "
-                "back those the P&L does not justify"
-            )
-        else:
-            extract = (
-                f"Run the migration P&L (`pa economics payback`) before extracting {hot}; "
-                "extract it only if the savings repay the migration (versioned "
-                "building-blocks package, external broker with outbox/inbox, no direct HTTP "
-                "between units)."
-            )
-            deploy = (
-                f"Extract {hot} into its own deployment unit only if the migration P&L pays back"
-            )
-        return [
-            "Measure latency percentiles per component (API, database, broker) to find the "
-            "real bottleneck before changing anything.",
-            "Size the API (threads = RPS x latency; `pa capacity instances`) and use async "
-            "for I/O-bound work.",
-            "Walk the database ladder: indexes, query review, read replicas, partitioning, "
-            "sharding; add a cache last.",
-            extract,
-        ], [
-            DecisionRow(
-                "Performance",
-                "Measure the bottleneck, size the API, walk the DB ladder; cache last",
-            ),
-            DecisionRow("Deployment strategy", deploy),
-        ]
+        return _growth_plan(inp, signals)
     if stage == 4:
         target = _complex_module(a, per_module)
         return [
@@ -1678,6 +1727,87 @@ def _plan(
         "Record each decision in the decision log (`pa adr init` once, then `pa adr new`).",
         "Watch behavioural entities for God-class growth.",
     ], [DecisionRow("Deployment strategy", "Keep a single deployment unit (modular monolith)")]
+
+
+_DECOUPLE = (
+    "The units already run apart: make each one independent (a versioned building-blocks "
+    "package with plumbing only, an external broker with outbox/inbox, no direct HTTP "
+    "between units), or fold back the units the migration P&L (`pa economics payback`) "
+    "does not justify."
+)
+_PERFORMANCE_ACTIONS = (
+    "Measure latency percentiles per component (API, database, broker) to find the real "
+    "bottleneck before changing anything.",
+    "Size the API (threads = RPS x latency; `pa capacity instances`) and use async for "
+    "I/O-bound work.",
+    "Walk the database ladder: indexes, query review, read replicas, partitioning, sharding; "
+    "add a cache last.",
+)
+
+
+def _coupling_plan() -> tuple[list[str], list[DecisionRow]]:
+    """Stage-3 advice when only the deployment shape (coupled units) points there.
+
+    Book Step 7 extracts or folds back units on measured numbers (migration P&L, traffic,
+    change rate), so the first step is to measure, not to tune latency.
+
+    Returns:
+        ``(actions, decisions)``.
+    """
+    return [
+        "Measure before deciding: per-unit load (RPS), latency percentiles, change rate and "
+        "running cost; extraction and de-coupling decisions need numbers, and there is no "
+        "performance evidence yet.",
+        "Score each unit against the six factors (`pa decide deployment`): keep a unit apart "
+        "only with at least two factors present.",
+        _DECOUPLE,
+    ], [
+        DecisionRow(
+            "Deployment strategy",
+            "Measure first, then decouple the deployed units (own data, broker, versioned "
+            "package) or fold back those the numbers do not justify",
+        )
+    ]
+
+
+def _growth_plan(inp: Inputs, signals: Sequence[Signal]) -> tuple[list[str], list[DecisionRow]]:
+    """Stage-3 actions, following the focus driver (book Step 7).
+
+    Performance work (latency, sizing, the database ladder) is proposed only when
+    performance pressure leads; coupled units alone get the measure-then-decouple plan.
+
+    Args:
+        inp: Rule inputs.
+        signals: All signals.
+
+    Returns:
+        ``(actions, decisions)``.
+    """
+    pressure = _driver_pressure(signals)
+    if _focus(3, pressure) == "coupling":
+        return _coupling_plan()
+    hot = _hot(inp.answers, inp.obs)
+    if pressure["coupling"] > 0:
+        extract = _DECOUPLE
+        deploy = (
+            "Decouple the deployed units (own data, broker, versioned package) or fold "
+            "back those the P&L does not justify"
+        )
+    else:
+        extract = (
+            f"Run the migration P&L (`pa economics payback`) before extracting {hot}; "
+            "extract it only if the savings repay the migration (versioned "
+            "building-blocks package, external broker with outbox/inbox, no direct HTTP "
+            "between units)."
+        )
+        deploy = f"Extract {hot} into its own deployment unit only if the migration P&L pays back"
+    return [*_PERFORMANCE_ACTIONS, extract], [
+        DecisionRow(
+            "Performance",
+            "Measure the bottleneck, size the API, walk the DB ladder; cache last",
+        ),
+        DecisionRow("Deployment strategy", deploy),
+    ]
 
 
 def _maintainability_plan(categories: set[str], inp: Inputs) -> tuple[list[str], list[DecisionRow]]:
@@ -1741,8 +1871,10 @@ class StageAssessment:
         next_actions: Smallest next steps first (book-grounded).
         per_module: Module → stage.
         module_reasons: Module → why.
-        focus_driver: Driver to restore (``None`` at stage 1).
-        pressure: Driver → summed signal weight.
+        focus_driver: Driver to restore (``None`` at stage 1; ``coupling`` when coupled
+            deployment units, not performance, put the system at stage 3).
+        pressure: Driver → summed signal weight (``maintainability``, ``performance``,
+            ``complexity`` and ``coupling``, the deployment-shape pressure).
         tie_break: The plugin-default tie-break rule.
         answers_used: Whether answers were given.
         missing_answers: Answer keys still unknown.
@@ -1893,6 +2025,8 @@ def assess(
         stage: sum(s.weight for s in signals if s.points_to_stage == stage) for stage in (2, 3, 4)
     }
     stage = _pick_stage(pressure)
+    by_driver = _driver_pressure(signals)
+    focus = _focus(stage, by_driver)
     over, under = _over_engineering(inp), _under_evolution(inp)
     modules = _modules(inp.obs, cfg, docs, parsed.module_complexity)
     graded = {m.name: _module_stage(m, inp) for m in modules}
@@ -1941,8 +2075,8 @@ def assess(
         what_changed=_what_changed(snapshot, previous, parsed),
         rps={"avg": avg, "peak": peak, "source": source} if avg is not None else None,
         module_shares=_module_shares(inp),
-        drivers=_drivers(pressure, over, under, previous),
-        focus_driver=FOCUS[stage],
+        drivers=_drivers(by_driver, over, under, previous),
+        focus_driver=focus,
         problems=_problems(signals, over),
         decisions=tuple(decisions),
         snapshot=snapshot,
@@ -1959,8 +2093,8 @@ def assess(
         next_actions=tuple(actions[:5]),
         per_module=per_module,
         module_reasons={name: grade[1] for name, grade in graded.items()},
-        focus_driver=FOCUS[stage],
-        pressure={FOCUS[s] or "": round(v, 2) for s, v in pressure.items()},
+        focus_driver=focus,
+        pressure={name: round(v, 2) for name, v in by_driver.items()},
         tie_break=TIE_BREAK,
         answers_used=parsed.given,
         missing_answers=missing,

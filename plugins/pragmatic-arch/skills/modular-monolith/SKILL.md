@@ -1,6 +1,6 @@
 ---
 name: modular-monolith
-description: "Use when defining module boundaries, public module APIs, schema-per-module or allowed dependencies inside one deployable, fixing cross-module imports or cycles, or enforcing them (import-linter, dependency-cruiser, ArchUnit, Spring Modulith, NetArchTest). Edits modules in .pragmatic-arch.json."
+description: "Use when working inside one deployable: module boundaries, public module APIs, schema per module, allowed dependencies, fixing cross-module imports or cycles, or enforcing them (import-linter, dependency-cruiser, ArchUnit, Spring Modulith). Not for choosing monolith vs microservices."
 user-invocable: false
 ---
 
@@ -21,8 +21,9 @@ book's pragmatic default for most systems — as long as the boundaries are real
 3. Modules in one process **never call each other over HTTP**.
 4. Sync facade call when the caller needs an answer now; **events** when reacting to a
    fact. Start with an **in-memory queue**; move to a broker only when volume or
-   operational pain demands it. Outbox/inbox when lost events become frequent (dozens a
-   day), not before.
+   operational pain demands it. Outbox/inbox by the business cost of a lost event first,
+   then frequency: when losses become frequent (dozens a day), and from the start for work
+   that must not be lost (e.g. external provider calls moved off the request path).
 5. **Schema per module from day one** (and a connection-string key per module). No table
    owned by two modules, no cross-schema joins or foreign keys. Separate databases only
    when really needed, busiest module first.
@@ -59,7 +60,8 @@ book's pragmatic default for most systems — as long as the boundaries are real
    paths, public globs, `allowed_deps` from the map's relations, `complexity` from the map.
 7. **Enforce.** Add the stack's architecture tests (`references/enforcement-recipes.md`)
    and run the scan; fix `MOD-*` and `DB-*` findings or record a justified suppression.
-8. **Record.** ADRs for module boundaries, schema per module and communication style:
+8. **Record** (once the user agrees). ADRs for module boundaries, schema per module and
+   communication style:
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Use db schema per module"`.
 
 ## `.pragmatic-arch.json` modules block

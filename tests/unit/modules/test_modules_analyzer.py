@@ -133,7 +133,19 @@ def test_mutual_pairs_inside_a_bigger_tangle() -> None:
     }
     cycles = [f for f in run(files).findings if f.rule_id == "MOD-CYCLE"]
     assert [f.key for f in cycles] == ["a<->b", "a<->c"]
-    assert all("tangle of 3 modules" in f.message for f in cycles)
+    assert all("in a cycle among 3 modules" in f.message for f in cycles)
+
+
+def test_cycle_message_names_the_size_of_its_strongly_connected_component() -> None:
+    files = {
+        "mods/a/api.py": "from mods.b import api\n",
+        "mods/b/api.py": "from mods.a import api\n",
+    }
+    (cycle,) = [f for f in run(files).findings if f.rule_id == "MOD-CYCLE"]
+    assert cycle.message == (
+        "Modules a, b depend on each other (a -> b -> a) in a cycle among 2 modules; "
+        "a -> b has the fewest imports (1) and is the cheapest edge to invert."
+    )
 
 
 def test_flat_python_units_fallback() -> None:
@@ -254,6 +266,18 @@ def test_god_module() -> None:
     assert "threshold 50%" in god[0].message
     assert result.metrics["module_loc"] == {"a": 80, "b": 1, "c": 1, "d": 1}
     assert result.metrics["modules"]["a"] == {"files": 1, "loc": 80}
+
+
+def test_partial_line_count_never_reports_a_god_module() -> None:
+    # The deadline fires after module a is counted: b, c and d would count 0 lines and
+    # make a look like it holds all of the code.
+    files = {f"modules/{name}/x.py": "x = 1\n" * 10 for name in "abcd"}
+    ticks = itertools.count()
+    result = run(files, deadline=0.5, clock=lambda: float(next(ticks)))
+    assert result.metrics["partial"] is True
+    assert result.metrics["module_loc"]["a"] == 10
+    assert not [f for f in result.findings if f.rule_id == "MOD-GOD-MODULE"]
+    assert result.errors[0].startswith("budget:")
 
 
 def test_god_module_needs_three_modules_and_twice_the_even_split() -> None:

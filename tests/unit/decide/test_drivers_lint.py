@@ -149,6 +149,45 @@ def test_list_register() -> None:
     }
 
 
+def test_deprioritised_qa_without_measure_is_info_only() -> None:
+    entries = [
+        {"id": "QA-1", "type": "QA", "statement": "Portability", "measure": None, "key": False},
+        {"id": "QA-2", "type": "QA", "statement": "Search latency", "measure": "under 1 s",
+         "key": False},
+        {"id": "QA-3", "type": "QA", "statement": "Auditability", "status": "deprioritised"},
+        {"id": "QA-4", "type": "QA", "statement": "Elastic scaling", "priority": "low"},
+        {"id": "QA-5", "type": "QA", "statement": "Single cloud (deliberately low priority)"},
+        {"id": "QA-6", "type": "QA", "statement": "Usability", "notes": "De-prioritized for MVP"},
+        {"id": "QA-7", "type": "QA", "statement": "Fast pages", "key": True},
+        {"id": "QA-8", "type": "QA", "statement": "Resilience", "priority": 2, "status": None},
+    ]  # fmt: skip
+    findings = {f.key: f for f in lint(_block(entries), path=PATH) if f.key.startswith("QA-")}
+    for ident in ("QA-1", "QA-2", "QA-3", "QA-4", "QA-5", "QA-6"):
+        assert findings[ident].severity is Severity.INFO, ident
+        assert "deprioritised" in findings[ident].message
+    assert findings["QA-1"].rule_id == "DRV-QA-UNMEASURABLE"
+    assert findings["QA-2"].rule_id == "DRV-QA-NO-CONDITION"
+    assert findings["QA-7"].severity is Severity.MEDIUM
+    assert "deprioritised" not in findings["QA-7"].message
+    assert findings["QA-8"].severity is Severity.MEDIUM
+    parsed = {d.id: d for d in parse_drivers(_block(entries)).drivers}
+    assert parsed["QA-3"].deprioritised
+    assert not parsed["QA-7"].deprioritised
+
+
+def test_deprioritised_qa_in_table_and_list_is_info_only() -> None:
+    table = (
+        "| Id | Statement | Measure | Key |\n|---|---|---|---|\n"
+        "| QA-1 | Portability | n/a | no |\n"
+        "| QA-2 | Fast search | | yes |\n"
+    )
+    severities = {f.key: f.severity for f in lint(table, path=PATH) if f.key.startswith("QA-")}
+    assert severities == {"QA-1": Severity.INFO, "QA-2": Severity.MEDIUM}
+    listed = "- QA-1 (portability): one cloud, deprioritised\n- QA-2: fast pages\n"
+    severities = {f.key: f.severity for f in lint(listed, path=PATH) if f.key.startswith("QA-")}
+    assert severities == {"QA-1": Severity.INFO, "QA-2": Severity.MEDIUM}
+
+
 def test_empty_register_reports_none() -> None:
     findings = lint("# Drivers\n\nTBD\n", path=PATH)
     assert [f.rule_id for f in findings] == ["DRV-NONE"]

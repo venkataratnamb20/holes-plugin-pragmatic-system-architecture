@@ -48,6 +48,7 @@ from pragmatic_arch.core.clikit import EXIT_FINDINGS, EXIT_OK, common_parent, em
 from pragmatic_arch.core.config import Config, load_config, resolve_adr_dir
 from pragmatic_arch.core.errors import ConfigError
 from pragmatic_arch.core.paths import HOME_ENV, plugin_home, review_cache_path, state_dir
+from pragmatic_arch.core.policy import is_catch_all
 from pragmatic_arch.core.render import to_plain
 from pragmatic_arch.core.textutil import sanitize_line
 from pragmatic_arch.journey import ADR_FILE, is_opted_in
@@ -693,6 +694,21 @@ SMOKE_ARGS: tuple[tuple[str, ...], ...] = (
     ("context-map", "validate", "--path", "."),
     ("board", "lint", "events.board.md"),
     ("sla", "downtime", "--availability", "99.9"),
+    (
+        "sla",
+        "budget",
+        "--availability",
+        "99.9",
+        "--deploys-per-month",
+        "20",
+        "--downtime-per-deploy-min",
+        "5",
+        "--hours-per-day",
+        "14",
+        "--days-per-week",
+        "6",
+        "--deploys-outside-window",
+    ),
     ("capacity", "rps", "--requests-per-day", "86400"),
     (
         "economics",
@@ -1971,6 +1987,11 @@ class ProjectContext:
 def _check_config(ctx: ProjectContext) -> tuple[Check, Config | None]:
     """``project.config``: ``.pragmatic-arch.json`` and the organisation policy are valid.
 
+    An unreadable or invalid config is a WARN, not a FAIL: it is a project problem, the
+    plugin itself works, and the hooks fall back to defaults (``pa`` commands exit 2 until
+    it is fixed). A catch-all ``ignore_paths`` entry is a WARN too: it silently hides every
+    file from the analyzers (organisation policies drop such entries themselves).
+
     Args:
         ctx: Context.
 
@@ -1980,13 +2001,23 @@ def _check_config(ctx: ProjectContext) -> tuple[Check, Config | None]:
     try:
         cfg = load_config(ctx.root, ctx.env)
     except ConfigError as exc:
+        reason = sanitize_line(str(exc), max_len=300)
         return Check(
             "project.config",
-            FAIL,
-            sanitize_line(str(exc), max_len=300),
+            WARN,
+            f"config unusable, hooks fall back to defaults and pa commands exit 2: {reason}",
             "Fix the file named in the message.",
         ), None
     policy = f"; policy {cfg.policy_source} applied" if cfg.policy_source else ""
+    broad = tuple(glob for glob in cfg.ignore_paths if is_catch_all(glob))
+    if broad:
+        return Check(
+            "project.config",
+            WARN,
+            f"catch-all ignore_paths entry hides every file from the analyzers{policy}",
+            "Narrow or remove the entry: ignore only generated or vendored paths.",
+            tuple(f"ignore_paths: {sanitize_line(glob)!r} matches every file" for glob in broad),
+        ), cfg
     if cfg.warnings:
         return Check(
             "project.config",

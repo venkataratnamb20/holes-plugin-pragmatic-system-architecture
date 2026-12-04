@@ -10,8 +10,9 @@ What is the book's and what the plugin adds, side by side. When you quote anythi
 | The six factors (MS1–MS6) and their examples | book |
 | "At least two factors present → moving to microservices often pays off" | book |
 | Start with one unit, extract part by part, decide with numbers and P&L | book |
-| Counter-forces MM1–MM5 (modular-monolith heuristics) | book |
-| MM6 short deadline, MM7 capped budget | book running case; the 3-month cut-off is a plugin default |
+| Counter-forces MM1–MM5 and MM7 (modular-monolith heuristics; MM7 capped budget from the running case) | book |
+| MM4's cut-off: fewer than half the team OK on microservices and brokers | plugin default (`decide` prints "book; threshold plugin default") |
+| MM6 short deadline (3 months or less), the force and its cut-off | plugin default |
 | Heavy-operation exception | book |
 | Readiness gates RG1–RG6, RG8 | book prerequisites, turned into pass/fail checks by the plugin |
 | RG7 "at least 50% of the team OK or better on distribution topics" | plugin default |
@@ -45,9 +46,9 @@ Same 0/1/2 scale.
 | MM1 | Many unknowns, volatile requirements | discovery still open, pivots expected (book) |
 | MM2 | Average numbers | up to about a dozen thousand users, short operations, no heavy-operation exception (book) |
 | MM3 | Single team | one team of about 5 (book) |
-| MM4 | No distributed-systems experience | skill-matrix total for microservices and brokers below 50% of the team |
+| MM4 | No distributed-systems experience | skill-matrix total for microservices and brokers below 50% of the team (force: book; cut-off: plugin default) |
 | MM5 | Full infrastructure responsibility, or no infrastructure yet | no platform/infra team (book, Step 3 types) |
-| MM6 | Short deadline | 3 months or less |
+| MM6 | Short deadline | 3 months or less (force and cut-off: plugin default) |
 | MM7 | Hard budget cap | fixed cap stated by the business (book case: $500k) |
 
 ## Heavy-operation exception
@@ -104,7 +105,7 @@ Private-clinic SaaS: 5 contexts plus registration/login, 3–5 clinics, 1,000–
 99.5% SLA, responses under 1 s, team of 5 new to distributed systems (microservices and
 brokers 2/5), no infrastructure, budget cap, 2-month deadline.
 
-- Factors present: 0 of 6. Counter-forces: all of them.
+- Factors present: 0 of 6. Counter-forces: all of them (MM6 being the plugin's addition).
 - Key drivers: Simplicity, Performance (no scaling concern at this load), Cost-efficiency,
   Availability (99.5% reachable with basic infrastructure).
 - Verdict: one deployment unit (modular monolith), parts possibly extracted later.

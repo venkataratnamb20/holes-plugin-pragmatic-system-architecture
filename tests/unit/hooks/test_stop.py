@@ -51,7 +51,7 @@ def test_reminds_once_with_a_summary_of_the_changes(project: Path, make_env) -> 
     assert json.loads(hio.serialise(output)) == {
         "systemMessage": (
             "pragmatic-arch: this session made architecture-relevant changes (infrastructure: "
-            "redis, kafka; module boundaries: 2 files; breaking migrations: 1 file; other: 1) "
+            '"redis", "kafka"; module boundaries: 2 files; breaking migrations: 1 file; other: 1) '
             "and no ADR was written. /pragmatic-arch:adr records the decision while the "
             "context is fresh (Book Step 7)."
         )
@@ -106,5 +106,5 @@ def test_not_opted_in(make_repo: MakeRepo, make_env) -> None:
 
 def test_summary_parts() -> None:
     assert stop.summary(("boundary:a",)) == "module boundaries: 1 file"
-    assert stop.summary(("infra:\x1b[31mredis", "infra:redis")) == "infrastructure: redis"
+    assert stop.summary(("infra:\x1b[31mredis", "infra:redis")) == 'infrastructure: "redis"'
     assert stop.summary(("x", "y")) == "other: 2"

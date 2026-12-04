@@ -7,7 +7,15 @@ options and enforces a timeout. Parsers are pure functions over git's stdout, an
 
 The log format separates commits with ASCII RS (``\x1e``) and fields with ASCII US
 (``\x1f``); neither appears in real subjects, names or e-mails, which makes the parser
-robust against pipes, tabs and ``=>`` in commit subjects.
+robust against pipes, tabs and ``=>`` in commit subjects. ``git log -z`` keeps numstat
+paths verbatim (renames arrive as separate old/new fields), so a file literally named
+``a => b.py`` is never mistaken for a rename. The legacy newline form (no NUL) is still
+parsed for hand-written inputs.
+
+Hardening (R4/FIX-A): the runner resolves ``git`` to an absolute path from absolute
+``PATH`` entries only (Windows ``CreateProcess`` would otherwise run a ``git.exe``
+planted in the working directory) and removes the variables that redirect git to
+another repository, index or object store.
 
 Examples:
     >>> run = lambda args: "true\n"
@@ -19,6 +27,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -56,6 +65,17 @@ _GIT_CONFIG_OVERRIDES = (
     "-c",
     "color.ui=never",
 )
+_SCRUBBED_ENV = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    }
+)
+"""Variables that would point git at another repository, index or object store."""
 _CREATE_NO_WINDOW = 0x08000000  # subprocess.CREATE_NO_WINDOW, defined only on Windows
 _HEADER_FIELDS = 6
 _REF_FIELDS = 5
@@ -128,6 +148,68 @@ class Ref:
 
 Spawn = Callable[..., Any]
 """Signature-compatible stand-in for :func:`subprocess.run` (injected in tests)."""
+Which = Callable[[str], "str | None"]
+"""Signature-compatible stand-in for :func:`shutil.which` (injected in tests)."""
+
+
+def find_git(
+    path_env: str,
+    *,
+    avoid: Iterable[str] = (),
+    which: Which = shutil.which,
+    is_windows: bool | None = None,
+) -> str | None:
+    """Locate the git executable using absolute ``PATH`` entries only.
+
+    Relative entries (``.``, empty) and directories in ``avoid`` (the working directory,
+    the repository) are skipped, and every candidate is an absolute path, so neither
+    :func:`shutil.which` nor Windows ``CreateProcess`` ever searches the current
+    directory.
+
+    Args:
+        path_env: Value of ``PATH``.
+        avoid: Directories that must never provide git.
+        which: Executable check (``shutil.which`` applies ``PATHEXT`` on Windows).
+        is_windows: Platform override (defaults to ``os.name == "nt"``).
+
+    Returns:
+        Absolute path of git, or ``None`` when none is found.
+    """
+    windows = os.name == "nt" if is_windows is None else is_windows
+    names = ("git.exe", "git") if windows else ("git",)
+    avoided = {_dir_key(a) for a in avoid}
+    for entry in path_env.split(os.pathsep):
+        if not entry or not Path(entry).is_absolute() or _dir_key(entry) in avoided:
+            continue
+        for name in names:
+            found = which(str(Path(entry) / name))
+            if found:
+                return found
+    return None
+
+
+def _dir_key(directory: str) -> str:
+    """Normalise a directory for comparisons (absolute, symlinks resolved, OS case rules).
+
+    Args:
+        directory: Directory path.
+
+    Returns:
+        Comparable text.
+    """
+    return os.path.normcase(str(Path(directory).resolve()))
+
+
+def _working_dir() -> tuple[str, ...]:
+    """Return the current directory, or nothing when it no longer exists.
+
+    Returns:
+        A one-element tuple, or ``()``.
+    """
+    try:
+        return (str(Path.cwd()),)
+    except OSError:
+        return ()
 
 
 def make_runner(
@@ -136,31 +218,40 @@ def make_runner(
     *,
     spawn: Spawn = subprocess.run,
     is_windows: bool | None = None,
+    git: str | None = None,
 ) -> GitRunner:
     """Build the production :data:`GitRunner` for a repository.
 
-    The runner executes ``git -C <root> -c core.fsmonitor= -c core.hooksPath=/dev/null
-    -c core.quotepath=off ... <args>`` as an argv list (never a shell) with stdin from
-    ``DEVNULL``, prompts and optional locks disabled, a timeout, stdout decoded as UTF-8
-    with replacement, and no console window on Windows. A leading ``"git"`` in ``args``
-    is tolerated and dropped.
+    The runner executes ``<abs git> -C <root> -c core.fsmonitor= -c
+    core.hooksPath=/dev/null -c core.quotepath=off ... <args>`` as an argv list (never a
+    shell) with stdin from ``DEVNULL``, prompts and optional locks disabled, the
+    repository-redirecting ``GIT_*`` variables removed, a timeout, stdout decoded as
+    UTF-8 with replacement, and no console window on Windows. A leading ``"git"`` in
+    ``args`` is tolerated and dropped.
 
     Args:
         root: Repository directory.
         timeout_s: Per-call timeout in seconds.
         spawn: Process launcher, :func:`subprocess.run` by default.
         is_windows: Platform override (defaults to ``os.name == "nt"``).
+        git: Absolute git executable (found with :func:`find_git` when ``None``).
 
     Returns:
         A runner raising :class:`GitError` on failure.
     """
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _SCRUBBED_ENV}
+    env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
     windows = os.name == "nt" if is_windows is None else is_windows
     extra: dict[str, Any] = {"creationflags": _CREATE_NO_WINDOW} if windows else {}
+    executable = git or find_git(
+        os.environ.get("PATH", ""), avoid=(*_working_dir(), str(root)), is_windows=windows
+    )
 
     def run(args: Sequence[str]) -> str:
         argv = list(args[1:] if args and args[0] == "git" else args)
-        command = ["git", "-C", str(root), *_GIT_CONFIG_OVERRIDES, *argv]
+        if executable is None:
+            raise GitError("git is not installed or not on PATH")
+        command = [executable, "-C", str(root), *_GIT_CONFIG_OVERRIDES, *argv]
         try:
             done = spawn(
                 command,
@@ -246,6 +337,7 @@ def log(
         "--no-textconv",
         "--relative",
         "--numstat",
+        "-z",
         LOG_FORMAT,
     ]
     if since_epoch is not None:
@@ -360,16 +452,45 @@ def _parse_numstat(lines: Iterable[str]) -> tuple[FileChange, ...]:
     return tuple(changes)
 
 
-def _parse_record(record: str) -> Commit | None:
-    """Parse one RS-delimited commit record.
+def _parse_numstat_z(body: str) -> tuple[FileChange, ...]:
+    """Parse ``--numstat -z`` entries: paths are verbatim, renames use two extra fields.
 
     Args:
-        record: Header line followed by numstat lines.
+        body: NUL-separated entries following a commit header.
+
+    Returns:
+        File changes in output order; malformed or truncated entries are skipped.
+    """
+    tokens = iter(body.lstrip("\n").split("\0"))
+    changes = []
+    for token in tokens:
+        parts = token.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        try:
+            added, deleted = _count(parts[0]), _count(parts[1])
+        except ValueError:
+            continue
+        if parts[2]:
+            changes.append(FileChange(parts[2], added, deleted))
+            continue
+        old, new = next(tokens, ""), next(tokens, "")
+        if old and new:
+            changes.append(FileChange(new, added, deleted, old))
+    return tuple(changes)
+
+
+def _parse_record(record: str) -> Commit | None:
+    """Parse one RS-delimited commit record (``-z`` form, or the legacy newline form).
+
+    Args:
+        record: Header followed by numstat entries.
 
     Returns:
         The commit, or ``None`` when the header is malformed.
     """
-    header, _, body = record.partition("\n")
+    nul = "\0" in record
+    header, _, body = record.partition("\0" if nul else "\n")
     fields = header.split(FIELD_SEP)
     if len(fields) < _HEADER_FIELDS:
         return None
@@ -379,7 +500,7 @@ def _parse_record(record: str) -> Commit | None:
     except ValueError:
         return None
     subject = FIELD_SEP.join(fields[5:])
-    files = _parse_numstat(body.splitlines())
+    files = _parse_numstat_z(body) if nul else _parse_numstat(body.splitlines())
     return Commit(sha, author, email, timestamp, subject, tuple(parents.split()), files)
 
 
@@ -397,22 +518,24 @@ def parse_log(output: str) -> tuple[Commit, ...]:
 
 
 def _format_change(change: FileChange) -> str:
-    """Render one numstat line.
+    """Render one ``--numstat -z`` entry.
 
     Args:
         change: File change.
 
     Returns:
-        ``added<TAB>deleted<TAB>path`` using git's rename notation when needed.
+        ``added<TAB>deleted<TAB>path<NUL>``, or ``added<TAB>deleted<TAB><NUL>old<NUL>new<NUL>``
+        for a rename.
     """
     added = "-" if change.added is None else str(change.added)
     deleted = "-" if change.deleted is None else str(change.deleted)
-    path = change.path if change.old_path is None else f"{change.old_path} => {change.path}"
-    return f"{added}\t{deleted}\t{path}"
+    if change.old_path is None:
+        return f"{added}\t{deleted}\t{change.path}\0"
+    return f"{added}\t{deleted}\t\0{change.old_path}\0{change.path}\0"
 
 
 def format_log(commits: Iterable[Commit]) -> str:
-    """Render commits exactly as :func:`log` receives them from git (inverse of parse).
+    """Render commits exactly as :func:`log` receives them from ``git log -z`` (inverse of parse).
 
     Args:
         commits: Commits to render.
@@ -425,8 +548,8 @@ def format_log(commits: Iterable[Commit]) -> str:
         header = FIELD_SEP.join(
             [c.sha, c.author, c.email, str(c.timestamp), " ".join(c.parents), c.subject]
         )
-        numstat = "".join(_format_change(f) + "\n" for f in c.files)
-        chunks.append(f"{RECORD_SEP}{header}\n" + (f"\n{numstat}" if numstat else ""))
+        numstat = "".join(_format_change(f) for f in c.files)
+        chunks.append(f"{RECORD_SEP}{header}\0" + (f"\n{numstat}" if numstat else ""))
     return "".join(chunks)
 
 

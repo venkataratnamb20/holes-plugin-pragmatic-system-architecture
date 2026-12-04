@@ -1,6 +1,6 @@
 ---
 name: scaling-ladder
-description: "Use when a running system is slow or near capacity and someone proposes a cache, read replicas, sharding, a bigger database or extracting a hot module. Walks the ladder (measure, fix the API, tune and scale the DB, cache last, check P&L) first."
+description: "Use when a running system is slow (latency, p95/p99, a slow endpoint) or near capacity and someone proposes a cache, read replicas, sharding, a bigger database or extracting a hot module. Walks the ladder: measure, fix the API, tune the DB, cache last, check P&L."
 user-invocable: false
 ---
 
@@ -69,7 +69,7 @@ profit-and-loss calculation pays it back.
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" economics payback --current-monthly 30000 --new-monthly 15000 --migration-cost 500000 --extra-monthly 2000`.
 7. **Extract** per [references/pnl-and-extraction.md](references/pnl-and-extraction.md) and
    the `deployment-strategy` skill's microservices reference.
-8. **Record**: `docs/architecture/scaling.md`
+8. **Record**, once the user agrees: `docs/architecture/scaling.md`
    ([references/scaling-template.md](references/scaling-template.md)), an ADR per decision
    via `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr new "Add PostgreSQL read replicas for reporting reads"`,
    the updated `deployment` block when a unit is extracted, and the Stage 3 record through the
@@ -106,6 +106,8 @@ plan (if any). When a module is extracted, update the existing `deployment` bloc
 
 ## Read when…
 
+- `${CLAUDE_PLUGIN_ROOT}/skills/architecture-journey/references/principles.md`: before
+  proposing a cache, a new database or an extraction (the 12 guardrails).
 - [references/measure-and-size.md](references/measure-and-size.md): percentiles, per-component
   bottlenecks, threads and instances, vertical vs horizontal, statelessness, known spikes.
 - [references/database-ladder.md](references/database-ladder.md): indexes, queries, replicas

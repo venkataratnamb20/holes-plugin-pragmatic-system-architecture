@@ -264,3 +264,75 @@ def test_many_findings_are_summarised_and_secrets_in_messages_are_redacted(
     assert "8 high-precision security findings" in reason
     assert "(+3 more)" in reason
     assert reason.count("\n- ") == pre_write.MAX_LISTED
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="needs FIFOs and /dev/zero")
+@pytest.mark.parametrize("kind", ["fifo", "dev-zero", "huge"])
+def test_hostile_config_file_never_disables_the_policy_deny(
+    make_repo: MakeRepo, make_env, scanner, kit, tmp_path: Path, *, kind: str
+) -> None:
+    import os
+    import time
+
+    root = make_repo({"src/a.py": "", "docs/architecture/drivers.md": "# Drivers\n"})
+    config = root / ".pragmatic-arch.json"
+    if kind == "fifo":
+        os.mkfifo(config)
+    elif kind == "dev-zero":
+        config.symlink_to("/dev/zero")
+    else:
+        config.write_text('{"hooks": {"security_block": "off"}}' + " " * 300_000, encoding="utf-8")
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"min_security_block": "secrets"}), encoding="utf-8")
+    env = make_env(
+        modules={fx.SECURITY: scanner.module}, environ={"PRAGMATIC_ARCH_POLICY": str(policy)}
+    )
+    started = time.monotonic()
+    output = pre_write.handle(_write(str(root / "src/a.py"), f"K='{kit.AWS_KEY}'"), env)
+    assert time.monotonic() - started < 1
+    assert "blocked writing src/a.py" in _reason(output)
+
+
+@pytest.mark.parametrize(
+    ("config", "line"),
+    [
+        ({}, "K = '{key}'  # pa-ignore[SEC-SECRET-AWS]: test double"),
+        ({}, "K = '{key}'  # pa-ignore[*]"),
+        ({"ignore_paths": ["src/**"]}, "K = '{key}'"),
+        ({"disabled_rules": ["SEC-SECRET-*"]}, "K = '{key}'"),
+    ],
+)
+def test_under_a_policy_the_repository_cannot_suppress_secret_denies(
+    make_repo: MakeRepo, make_env, scanner, kit, tmp_path: Path, *, config: dict, line: str
+) -> None:
+    root = make_repo({".pragmatic-arch.json": json.dumps(config)})
+    policy = tmp_path / "policy.json"
+    policy.write_text("{}", encoding="utf-8")
+    env = make_env(
+        modules={fx.SECURITY: scanner.module}, environ={"PRAGMATIC_ARCH_POLICY": str(policy)}
+    )
+    content = line.format(key=kit.AWS_KEY) + "\n"
+    reason = _reason(pre_write.handle(_write(str(root / "src/a.py"), content), env))
+    assert "pa-ignore" not in reason
+    assert "organisation policy" in reason
+
+
+def test_under_a_policy_locked_high_rules_cannot_be_suppressed_either(
+    make_repo: MakeRepo, make_env, scanner, tmp_path: Path
+) -> None:
+    root = make_repo({".pragmatic-arch.json": json.dumps({"hooks": {"security_block": "high"}})})
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"locked_rules": ["SEC-SQLI-*"]}), encoding="utf-8")
+    env = make_env(
+        modules={fx.SECURITY: scanner.module}, environ={"PRAGMATIC_ARCH_POLICY": str(policy)}
+    )
+    marked = "cur.execute(f'{q}')  # pa-ignore[SEC-SQLI-PY]\n"
+    assert pre_write.handle(_write(str(root / "src/a.py"), marked), env) is not None
+    unlocked = make_env(modules={fx.SECURITY: scanner.module})
+    assert pre_write.handle(_write(str(root / "src/a.py"), marked), unlocked) is None
+
+
+def test_new_text_over_200_kb_is_never_regex_scanned(
+    make_repo: MakeRepo, make_env, scanner
+) -> None:
+    assert pre_write.MAX_SCAN_CHARS == 200 * 1024

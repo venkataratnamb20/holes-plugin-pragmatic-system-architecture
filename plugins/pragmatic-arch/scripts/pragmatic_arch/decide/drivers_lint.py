@@ -9,7 +9,10 @@ Markdown table, or a list (bullets, numbered items or headings starting with an 
 Checks (book Step 1): quality attributes carry a number, a unit and a condition; FRs say
 *what*, not *how* (no technology names); business and technical constraints carry a
 sub-type; vague adjectives are flagged. Key drivers that are principles rather than
-measurable qualities (Simplicity, Cost-efficiency; book Step 4 case) are accepted.
+measurable qualities (Simplicity, Cost-efficiency; book Step 4 case) are accepted. A
+deliberately deprioritised quality attribute (``key: false``, or a ``deprioritised`` /
+``low priority`` note) gets its measurability findings at INFO only: it steers no decision
+yet, so a missing measure is a reminder, not a gap (plugin default).
 
 Parsing is a Chain of Responsibility (block, then Markdown table and list parsers); it
 is line-based with linear regexes and never raises on arbitrary text.
@@ -191,6 +194,9 @@ _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _PAREN = re.compile(r"\(([^()]{1,60})\)")
 _KEY_MARK = re.compile(r"\s*(?:\(key\)|\[key\]|\(key driver\))", re.IGNORECASE)
 _MEASURE = re.compile(r"\s*[-\u2013\u2014,;]?\s*\b(?:measure|target|metric)\s*[:=]\s*", re.I)
+_DEPRIORITISED = re.compile(r"\bde-?prioriti[sz]|\blow[- ]priority\b", re.IGNORECASE)
+_NOTE_FIELDS = ("status", "priority", "note", "notes")
+"""Block entry fields that may say a driver is deprioritised."""
 
 _UNITS = (
     r"%|percent|nines?|ms|msec|milliseconds?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|"
@@ -246,6 +252,7 @@ class Driver:
         measure: Measurable target, if given separately.
         key: Key-driver flag (``None`` when the source does not say).
         line: 1-based line in the file.
+        deprioritised: Marked not-key (``key: false``) or noted as deprioritised.
     """
 
     id: str
@@ -255,6 +262,7 @@ class Driver:
     measure: str | None
     key: bool | None
     line: int
+    deprioritised: bool = False
 
 
 @dataclass(frozen=True)
@@ -398,6 +406,22 @@ def _text(value: object) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
+def _deprioritised(key: bool | None, *notes: str | None) -> bool:
+    """Tell whether a driver is deliberately deprioritised.
+
+    Args:
+        key: Key-driver flag (``False`` = explicitly not a key driver).
+        *notes: Statement, status, priority or note texts.
+
+    Returns:
+        ``True`` for ``key: false``, a ``low`` priority or a deprioritised note.
+    """
+    if key is False:
+        return True
+    texts = [n for n in notes if n]
+    return any(_DEPRIORITISED.search(t) or _norm(t) == "low" for t in texts)
+
+
 def _block_driver(
     index: int, entry: object, block: Block, lines: Mapping[str, int]
 ) -> Driver | Problem | tuple[Driver, Problem]:
@@ -420,15 +444,19 @@ def _block_driver(
         message = f"Drivers block entry {index} has no id."
         return Problem("DRV-BLOCK-INVALID", block.line, message, str(index))
     raw_type = _text(entry.get("type"))
-    key = entry.get("key")
+    raw_key = entry.get("key")
+    key = raw_key if isinstance(raw_key, bool) else None
+    statement = _text(entry.get("statement")) or ""
+    notes = (_text(entry.get(name)) for name in _NOTE_FIELDS)
     driver = Driver(
         id=ident,
         type=_type_of(raw_type, ident),
         subtype=_subtype(_text(entry.get("subtype"))),
-        statement=_text(entry.get("statement")) or "",
+        statement=statement,
         measure=_text(entry.get("measure")),
-        key=key if isinstance(key, bool) else None,
+        key=key,
         line=lines.get(ident, block.line),
+        deprioritised=_deprioritised(key, statement, *notes),
     )
     if raw_type is not None and _TYPE_ALIASES.get(_norm(raw_type)) is None:
         problem = Problem(
@@ -555,6 +583,7 @@ def _table_driver(cells: Sequence[str], roles: Mapping[str, int], line: int) -> 
         _cell(cells, roles, "measure"),
         key,
         line,
+        _deprioritised(key, statement),
     )
 
 
@@ -581,7 +610,16 @@ def _list_driver(line: str, number: int) -> Driver | None:
     elif marker:
         subtype = marker
     statement, measure = _split_measure(rest)
-    return Driver(ident, _type_of(None, ident), _subtype(subtype), statement, measure, key, number)
+    return Driver(
+        ident,
+        _type_of(None, ident),
+        _subtype(subtype),
+        statement,
+        measure,
+        key,
+        number,
+        _deprioritised(key, statement),
+    )
 
 
 def _from_markdown(lines: Sequence[str]) -> list[Driver]:
@@ -683,14 +721,21 @@ def _quality_findings(driver: Driver, path: str) -> list[Finding]:
     if _is_principle(driver):
         return []
     text = f"{driver.statement} {driver.measure or ''}"
+    # A deprioritised QA steers no decision yet: report the gap, never fail on it.
+    severity = Severity.INFO if driver.deprioritised else None
+    note = (
+        " It is deprioritised (not a key driver): add a measure before it steers a decision."
+        if driver.deprioritised
+        else ""
+    )
     if not _QUANTITY.search(text):
         vague = _vague_words(text)
         detail = f" ({', '.join(repr(v) for v in vague)} is vague)" if vague else ""
-        message = f"{driver.id} has no measurable target (number, unit, condition){detail}."
-        return [_at("DRV-QA-UNMEASURABLE", driver, path, message)]
+        message = f"{driver.id} has no measurable target (number, unit, condition){detail}.{note}"
+        return [_at("DRV-QA-UNMEASURABLE", driver, path, message, severity=severity)]
     if not _CONDITION.search(text):
-        message = f"{driver.id} has a target but no condition (at peak, per year, p95 ...)."
-        return [_at("DRV-QA-NO-CONDITION", driver, path, message)]
+        message = f"{driver.id} has a target but no condition (at peak, per year, p95 ...).{note}"
+        return [_at("DRV-QA-NO-CONDITION", driver, path, message, severity=severity)]
     return []
 
 
@@ -713,7 +758,14 @@ def _constraint_findings(driver: Driver, path: str) -> list[Finding]:
     return []
 
 
-def _at(rule_id: str, driver: Driver, path: str, message: str, evidence: str = "") -> Finding:
+def _at(
+    rule_id: str,
+    driver: Driver,
+    path: str,
+    message: str,
+    *,
+    severity: Severity | None = None,
+) -> Finding:
     """Build a finding about one driver.
 
     Args:
@@ -721,13 +773,15 @@ def _at(rule_id: str, driver: Driver, path: str, message: str, evidence: str = "
         driver: Driver.
         path: File path.
         message: Specific message.
-        evidence: Snippet (defaults to the statement).
+        severity: Severity replacing the rule's default (``None`` keeps it).
 
     Returns:
         The finding.
     """
-    snippet = evidence or f"{driver.id}: {driver.statement} {driver.measure or ''}"
-    return RULES[rule_id].at(path, driver.line, evidence=snippet, key=driver.id, message=message)
+    snippet = f"{driver.id}: {driver.statement} {driver.measure or ''}"
+    return RULES[rule_id].at(
+        path, driver.line, evidence=snippet, key=driver.id, message=message, severity=severity
+    )
 
 
 def _driver_findings(driver: Driver, path: str) -> list[Finding]:

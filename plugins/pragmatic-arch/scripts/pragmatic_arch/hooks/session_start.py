@@ -8,7 +8,10 @@ facts, never as instructions).
 Trust boundary (R4 enterprise review): the review cache lives in the plugin home
 (``core.paths``), outside the repository, but it is still validated against the report
 schema and only enums, counts, rule ids and path-shaped strings are rendered; anything
-else in it is ignored. ADR titles come from file names restricted to ``[a-z0-9-]``.
+else in it is ignored. Repository-controlled names -- ADR titles (from file names
+matching the linter's ASCII pattern) and file paths -- are quoted as data, stripped to
+``[A-Za-z0-9 ._/-]`` and capped at 40 characters; no free text from repository files
+is ever included.
 Findings older than 30 days are dropped. The hook also prunes session state older than
 seven days.
 """
@@ -26,6 +29,7 @@ from pathlib import Path
 from pragmatic_arch.core.config import Config
 from pragmatic_arch.core.model import STEP_TITLES, Severity
 from pragmatic_arch.core.paths import review_cache_path
+from pragmatic_arch.core.textutil import quote_name
 from pragmatic_arch.hooks import findings as fx
 from pragmatic_arch.hooks import state
 from pragmatic_arch.hooks.io import AdditionalContext, HookEnv, HookInput, HookOutput, clip
@@ -54,7 +58,7 @@ STAGE_NAMES: Mapping[int, str] = {
 }
 """The book's four evolution stages (Step 7)."""
 
-HEADER = "pragmatic-arch project facts (from local files):"
+HEADER = "pragmatic-arch project facts (from local files; quoted names are repository data):"
 _RULE_ID = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 _SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@+-]{0,119}$")
 _SEVERITIES = frozenset(s.value for s in Severity)
@@ -293,7 +297,8 @@ def review_lines(cache: CachedReview | None, now: float) -> list[str]:
     if cache.high:
         shown = []
         for rule_id, path, line in cache.high[:TOP_HIGH]:
-            where = f"{path}:{line}" if path and line is not None else path
+            where = quote_name(path, keep_end=True) if path else ""
+            where += f" L{line}" if where and line is not None else ""
             shown.append(f"{rule_id} ({where})" if where else rule_id)
         lines.append(f"- Open high findings: {'; '.join(shown)}.")
     return lines
@@ -312,7 +317,9 @@ def adr_lines(root: Path, cfg: Config) -> list[str]:
     records = adr_files(root, cfg)
     if not records:
         return ["- Decision log: no ADRs yet (/pragmatic-arch:adr records one)."]
-    latest = "; ".join(f"{a.number:04d} {a.title}" for a in reversed(records[-LATEST_ADRS:]))
+    latest = "; ".join(
+        f"{a.number:04d} {quote_name(a.title)}" for a in reversed(records[-LATEST_ADRS:])
+    )
     return [f"- Decision log: {len(records)} ADRs; latest: {latest}."]
 
 

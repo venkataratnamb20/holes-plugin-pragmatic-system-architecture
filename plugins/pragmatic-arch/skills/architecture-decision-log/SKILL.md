@@ -1,6 +1,6 @@
 ---
 name: architecture-decision-log
-description: "Use when a technology or architecture decision is made, questioned ('why did we pick X?') or reversed, or the user says 'record this' or 'ADR'. Writes immutable ADRs in the decision log, supersedes instead of editing, links drivers. `pa adr`."
+description: "Use when a technology or architecture decision is made, questioned ('why did we pick X?') or reversed, or the user wants to write it down ('record this', 'ADR', 'decision record'). Writes immutable ADRs, supersedes instead of editing; other skills hand their ADRs here."
 user-invocable: false
 ---
 
@@ -17,7 +17,8 @@ alternatives rejected, and is committed together with the change it describes.
    `docs/decisions/`, `doc/adr/` or `adr/` is reused; `adr_dir` in `.pragmatic-arch.json`
    overrides both.
 2. **Create records only with `pa adr new`** (next 4-digit number, kebab-case slug, template).
-   Never pick numbers by hand.
+   Never pick numbers by hand. Create one only when the user asked for it or agreed to it, and
+   record the decision the user made, even when a matrix suggested another.
 3. **Book format, in this order:** title heading `N. Title` (N = the file number, short,
    sentence case, imperative), `Date:` in ISO form, **Problem**, **Decision**,
    **Consequences** with pros AND cons, **Considered alternatives** (recommended: every option

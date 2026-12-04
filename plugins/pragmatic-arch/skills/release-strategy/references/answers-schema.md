@@ -37,7 +37,10 @@ European business hours, team of 5, no infrastructure).
   "canary_business_gain": false,
   "observability": false,
   "deploys_per_month": 20,
-  "downtime_per_deploy_min": 5
+  "downtime_per_deploy_min": 5,
+  "platform": "paas-single",
+  "operating_window": {"hours_per_day": 12, "days_per_week": 5},
+  "deploy_outside_window": true
 }
 ```
 
@@ -59,6 +62,9 @@ European business hours, team of 5, no infrastructure).
 | `canary_business_gain` | boolean | canary is allowed only when gradual exposure clearly pays (plugin rule from the book's recommendation) |
 | `observability` | boolean | canary needs versions compared on errors, latency, usage and feedback (plugin rule) |
 | `deploys_per_month`, `downtime_per_deploy_min` | numbers | expected basic-deploy downtime vs the yearly budget; over budget rules out basic (plugin rule) |
+| `platform` | `kubernetes`, `ecs`, `app-service`, `vm`, `paas-single` or `unknown` | where production runs. Kubernetes, ECS and App Service roll instances natively: with 2+ instances and `db_changes: false`, rolling ranks before blue-green, which there needs a second environment (plugin default) |
+| `operating_window` | object `{hours_per_day, days_per_week}` (0 < h ≤ 24, 0 < d ≤ 7; defaults 24 and 7) | the hours a business-hours SLA covers; the downtime budget counts only downtime inside them (plugin addition) |
+| `deploy_outside_window` | boolean | basic deploys run outside the operating window: only an overrun past the nightly gap counts against the budget, and the strict-SLA rule no longer rules out basic (book Step 5: an off-hours window makes basic acceptable). Needs an `operating_window` that leaves time outside it; contradicts `off_hours_window: false`; implies `true` |
 | `notes` | string | free text |
 
 Omitted keys are unanswered: their rules do not fire and the output lists them, so ask for
@@ -74,6 +80,8 @@ them rather than guessing.
 | `compliance` | `environment.regulation` non-empty and requiring per-version checks (ask) |
 | `skills` | the Step 5 skill matrix (ask; Step 3 competency rarely covers strategies) |
 | `users` | `environment` / `drivers` blocks |
+| `platform` | `environment` infrastructure section or the deployment manifests (ask when unclear) |
+| `operating_window`, `deploy_outside_window` | the SLA's scope in `drivers.md` or the contract (ask: "does the SLA cover only business hours?") |
 
 ## Reading the output (`--format json` → `result`)
 

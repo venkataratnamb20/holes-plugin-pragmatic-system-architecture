@@ -6,6 +6,8 @@
 dataclass with a year field, or a plain number, sanity-checks the figure against the
 book's formula, and otherwise falls back to ``(1 - A) x 365 days`` (Step 3: allowed
 downtime = (1 - availability) x period). Nothing else in ``decide`` imports ``calc``.
+The operating-window arithmetic (:func:`window_share`, :func:`window_gap_minutes`) is
+plain and mirrors ``calc.sla.OperatingWindow``.
 
 Examples:
     >>> seconds, source = yearly_downtime(99.9, downtime=None)
@@ -50,6 +52,46 @@ def fallback_year_seconds(availability_pct: float) -> float:
         Seconds of downtime per year.
     """
     return (1.0 - availability_pct / 100.0) * YEAR_365_S
+
+
+def window_share(hours_per_day: float, days_per_week: float) -> float:
+    """Share of the calendar an SLA's operating window covers.
+
+    Mirrors ``calc.sla.OperatingWindow.share`` (a property test keeps them equal).
+
+    Args:
+        hours_per_day: Operating hours per day, ``0 < h <= 24``.
+        days_per_week: Operating days per week, ``0 < d <= 7``.
+
+    Returns:
+        ``(h / 24) x (d / 7)``.
+
+    Examples:
+        >>> window_share(14, 6)
+        0.5
+    """
+    return (hours_per_day / 24.0) * (days_per_week / 7.0)
+
+
+def window_gap_minutes(hours_per_day: float, days_per_week: float) -> float:
+    """Shortest regular gap outside the window (the night between operating days).
+
+    Mirrors ``calc.sla.OperatingWindow.gap_minutes``.
+
+    Args:
+        hours_per_day: Operating hours per day.
+        days_per_week: Operating days per week.
+
+    Returns:
+        Minutes; with 24-hour days, the free days of the week.
+
+    Examples:
+        >>> window_gap_minutes(14, 6), window_gap_minutes(24, 5)
+        (600, 2880)
+    """
+    if hours_per_day < 24:
+        return (24 - hours_per_day) * 60
+    return (7 - days_per_week) * 1440
 
 
 def load_calc_downtime(

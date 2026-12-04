@@ -77,6 +77,21 @@ def _source(source: str) -> str:
     return "plugin default" if source == "plugin-default" else source
 
 
+def _provenance(source: str, threshold_source: str | None) -> str:
+    """Render an item's provenance, naming an item-specific cut-off that differs.
+
+    Args:
+        source: Provenance of the item itself.
+        threshold_source: Provenance of its own cut-off, if different.
+
+    Returns:
+        E.g. ``book`` or ``book; threshold plugin default``.
+    """
+    if threshold_source is None or threshold_source == source:
+        return _source(source)
+    return f"{_source(source)}; threshold {_source(threshold_source)}"
+
+
 def _bullets(title: str, items: Sequence[str]) -> list[str]:
     """Render a titled bullet list (nothing when empty).
 
@@ -145,7 +160,7 @@ def _scored_rows(items: Sequence[ScoredItem]) -> list[tuple[object, ...]]:
             i.scope,
             i.score if i.answered else f"{i.score} (unanswered)",
             i.evidence + (f" (modules: {', '.join(i.modules)})" if i.modules else ""),
-            _source(i.source),
+            _provenance(i.source, i.threshold_source),
         )
         for i in items
     ]
@@ -166,7 +181,7 @@ def _gate_rows(verdict: Verdict) -> list[tuple[object, ...]]:
             g.title,
             ("yes" if g.passed else "no") + ("" if g.answered else " (unanswered)"),
             g.evidence,
-            _source(g.source),
+            _provenance(g.source, g.threshold_source),
         )
         for g in verdict.readiness
     ]
@@ -311,14 +326,22 @@ def _budget_lines(budget: DowntimeBudget | None) -> list[str]:
     """
     if budget is None:
         return ["", "## Downtime budget", "", "_No SLA given: budget not checked._"]
+    scope = "" if budget.window is None else f" inside its operating window of {budget.window}"
     lines = [
         "",
         "## Downtime budget",
         "",
-        f"- SLA {budget.sla:g}% allows {budget.year_text} of downtime per year "
+        f"- SLA {budget.sla:g}% allows {budget.year_text} of downtime per year{scope} "
         f"({format_duration(budget.month_seconds)} per average month; {budget.convention}-day "
         f"year, source: {budget.source}).",
     ]
+    if budget.window is not None:
+        lines.append(f"- Downtime outside the window does not count {_PLUGIN}.")
+    if budget.deploys_outside_window:
+        lines.append(
+            "- Basic deploys run outside the operating window: only an overrun past the "
+            f"nightly gap counts (book Step 5: off-hours windows make basic acceptable) {_PLUGIN}."
+        )
     if budget.deploy_seconds is not None:
         verdict = "fits" if budget.fits else "does NOT fit"
         lines.append(

@@ -134,3 +134,46 @@ def test_public_checker_matches_module_map(parts: list[str]) -> None:
     path = "/".join(parts)
     for mm in (MM, CUSTOM):
         assert public_checker(mm)(path) == mm.is_public(path)
+
+
+class _CountingGraph(dict[str, frozenset[str]]):
+    """Graph that counts successor lookups (a deterministic complexity probe)."""
+
+    lookups = 0
+
+    def get(self, key: str, default: object = None) -> object:  # type: ignore[override]
+        self.lookups += 1
+        return super().get(key, default)
+
+
+def test_cycle_paths_on_a_5000_module_tangle_is_fast() -> None:
+    # A ring of 5,000 modules with a mutual pair every 50 modules, plus 1,667 separate
+    # three-module rings without pairs. Pairs must come from edges (not every member pair:
+    # quadratic per SCC) and representatives must be indexed by SCC (not scanned per SCC).
+    import time
+
+    from pragmatic_arch.analyzers.modules import _cycle_paths
+
+    size = 5000
+    names = [f"m{i:05d}" for i in range(size)]
+    graph: dict[str, set[str]] = {name: {names[(i + 1) % size]} for i, name in enumerate(names)}
+    for i in range(0, size, 50):
+        graph[names[i + 1]].add(names[i])
+    for t in range(size // 3):
+        ring = [f"t{t:04d}{k}" for k in "abc"]
+        for k in range(3):
+            graph[ring[k]] = {ring[(k + 1) % 3]}
+    frozen = _CountingGraph({node: frozenset(targets) for node, targets in graph.items()})
+    start = time.perf_counter()
+    paths = _cycle_paths(frozen)
+    elapsed = time.perf_counter() - start
+    # Old implementation: ~0.7 s and 12.5 M lookups (every member pair of the ring).
+    assert elapsed < 0.3
+    edges = sum(len(targets) for targets in frozen.values())
+    assert frozen.lookups < 10 * (len(frozen) + edges)
+    tangle = [path for path, component in paths if len(component) == size]
+    assert len(tangle) == size // 50
+    assert all(len(path) == 2 for path in tangle)
+    triangles = [path for path, component in paths if len(component) == 3]
+    assert len(triangles) == size // 3
+    assert all(path[0].endswith("a") and len(path) == 3 for path in triangles)

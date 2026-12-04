@@ -1003,7 +1003,7 @@ def _args(text: str, pos: int) -> tuple[str, int]:
     return text[pos:end], end
 
 
-_LIQUIBASE_END = re.compile(r">|\}|\n\s*-\s")
+_LIQUIBASE_END = re.compile(r">|\}|\n[ \t]*-\s")
 
 
 def _liquibase_args(text: str, pos: int) -> tuple[str, int]:
@@ -1412,8 +1412,12 @@ _CI_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("woodpecker", re.compile(r"^\.woodpecker/.+\.ya?ml$")),
     ("teamcity", re.compile(r"^\.teamcity/.+")),
 )
-_ARGO_API = re.compile(r"(?m)^\s*apiVersion:\s*[\"']?argoproj\.io/")
-_ARGO_KIND = re.compile(r"(?m)^\s*kind:\s*[\"']?(?:Application|ApplicationSet)[\"']?\s*$")
+# ReDoS: in MULTILINE patterns use ``[ \t]*`` for same-line space; ``^\s*`` spans newlines
+# and is quadratic on runs of blank lines (an uninterruptible stall on a blank-ish file).
+_ARGO_API = re.compile(r"(?m)^[ \t]*apiVersion:[ \t]*[\"']?argoproj\.io/")
+_ARGO_KIND = re.compile(
+    r"(?m)^[ \t]*kind:[ \t]*[\"']?(?:Application|ApplicationSet)[\"']?[ \t\r]*$"
+)
 
 
 def ci_system(path: str) -> str | None:
@@ -1608,22 +1612,23 @@ _STAGE_ENV = re.compile(
     r"|sandbox|review|demo|integration)(?![a-z])"
 )
 _GATE = re.compile(
-    r"(?im)^\s*(?:-\s*)?(?:when\s*:\s*manual|type\s*:\s*approval|trigger\s*:\s*manual)\b"
-    r"|\bManualValidation@|^\s*input\s*(?:\(|\{|message\s*:)"
+    r"(?im)^[ \t]*(?:-[ \t]*)?(?:when[ \t]*:[ \t]*manual|type[ \t]*:[ \t]*approval"
+    r"|trigger[ \t]*:[ \t]*manual)\b|\bManualValidation@|^[ \t]*input[ \t]*(?:\(|\{|message[ \t]*:)"
 )
 _UNIT_DELIVERY = re.compile(
-    r"\$CI_PIPELINE_SOURCE\s*==\s*[\"']schedule|\$CI_COMMIT_TAG\b|^\s*only\s*:\s*\[?\s*tags\b",
+    r"\$CI_PIPELINE_SOURCE\s*==\s*[\"']schedule|\$CI_COMMIT_TAG\b"
+    r"|^[ \t]*only[ \t]*:[ \t]*\[?[ \t]*tags\b",
     re.MULTILINE,
 )
 _FILE_DELIVERY: Mapping[str, re.Pattern[str]] = MappingProxyType(
     {
         "azure-pipelines": re.compile(r"(?m)^schedules\s*:"),
         "jenkins": re.compile(r"\bcron\s*\(|\bcron\s+[\"']|\bparameterizedCron\b"),
-        "circleci": re.compile(r"(?m)^\s*(?:-\s*)?schedule\s*:"),
+        "circleci": re.compile(r"(?m)^[ \t]*(?:-[ \t]*)?schedule[ \t]*:"),
     }
 )
 _NO_AUTO_TRIGGER = re.compile(r"(?m)^trigger\s*:\s*none\b")
-_ARGO_AUTOMATED = re.compile(r"(?m)^\s*automated\s*:")
+_ARGO_AUTOMATED = re.compile(r"(?m)^[ \t]*automated[ \t]*:")
 _GITHUB_ON = re.compile(r"""^["']?(?:on|true)["']?\s*:(?P<v>.*)$""")
 _GITHUB_DELIVERY = frozenset({"workflow_dispatch", "schedule", "release", "repository_dispatch"})
 _TRUNK = re.compile(r"""(?<![\w/.*-])["']?(?:main|master|trunk|\*\*?)["']?(?![\w/.*-])""")
@@ -1942,18 +1947,20 @@ class _StrategyPattern:
     requires: re.Pattern[str] | None = None
 
 
-_ROLLOUT = re.compile(r"(?m)^kind:\s*Rollout\b")
-_AZURE_DEPLOYMENT_JOB = re.compile(r"(?m)^\s*-\s*deployment\s*:")
+_ROLLOUT = re.compile(r"(?m)^kind:[ \t]*Rollout\b")
+_AZURE_DEPLOYMENT_JOB = re.compile(r"(?m)^[ \t]*-[ \t]*deployment[ \t]*:")
 _STRATEGY_PATTERNS: tuple[_StrategyPattern, ...] = (
-    _StrategyPattern("canary", re.compile(r"(?m)^\s*canary\s*:"), _ROLLOUT),
-    _StrategyPattern("blue-green", re.compile(r"(?m)^\s*blueGreen\s*:"), _ROLLOUT),
-    _StrategyPattern("canary", re.compile(r"(?m)^kind:\s*Canary\b"), re.compile(r"flagger\.app")),
-    _StrategyPattern("canary", re.compile(r"(?m)^kind:\s*TrafficSplit\b")),
+    _StrategyPattern("canary", re.compile(r"(?m)^[ \t]*canary[ \t]*:"), _ROLLOUT),
+    _StrategyPattern("blue-green", re.compile(r"(?m)^[ \t]*blueGreen[ \t]*:"), _ROLLOUT),
+    _StrategyPattern(
+        "canary", re.compile(r"(?m)^kind:[ \t]*Canary\b"), re.compile(r"flagger\.app")
+    ),
+    _StrategyPattern("canary", re.compile(r"(?m)^kind:[ \t]*TrafficSplit\b")),
     _StrategyPattern("canary", re.compile(r"nginx\.ingress\.kubernetes\.io/canary")),
     _StrategyPattern(
         "canary",
-        re.compile(r"(?m)^\s*(?:-\s*)?weight:\s*(?:[1-9]|[1-9][0-9])\s*$"),
-        re.compile(r"(?m)^kind:\s*VirtualService\b"),
+        re.compile(r"(?m)^[ \t]*(?:-[ \t]*)?weight:[ \t]*(?:[1-9]|[1-9][0-9])[ \t\r]*$"),
+        re.compile(r"(?m)^kind:[ \t]*VirtualService\b"),
     ),
     _StrategyPattern("canary", re.compile(r"CodeDeployDefault\.\w*(?:Canary|Linear)")),
     _StrategyPattern("basic", re.compile(r"CodeDeployDefault\.\w*AllAtOnce\b")),
@@ -1983,12 +1990,18 @@ _STRATEGY_PATTERNS: tuple[_StrategyPattern, ...] = (
     ),
     _StrategyPattern(
         "rolling",
-        re.compile(r"(?m)^kind:\s*Deployment\s*$"),
-        re.compile(r"(?m)^apiVersion:\s*apps/"),
+        re.compile(r"(?m)^kind:[ \t]*Deployment[ \t\r]*$"),
+        re.compile(r"(?m)^apiVersion:[ \t]*apps/"),
     ),
-    _StrategyPattern("basic", re.compile(r"(?m)^\s*runOnce\s*:\s*$"), _AZURE_DEPLOYMENT_JOB),
-    _StrategyPattern("rolling", re.compile(r"(?m)^\s*rolling\s*:\s*$"), _AZURE_DEPLOYMENT_JOB),
-    _StrategyPattern("canary", re.compile(r"(?m)^\s*canary\s*:\s*$"), _AZURE_DEPLOYMENT_JOB),
+    _StrategyPattern(
+        "basic", re.compile(r"(?m)^[ \t]*runOnce[ \t]*:[ \t\r]*$"), _AZURE_DEPLOYMENT_JOB
+    ),
+    _StrategyPattern(
+        "rolling", re.compile(r"(?m)^[ \t]*rolling[ \t]*:[ \t\r]*$"), _AZURE_DEPLOYMENT_JOB
+    ),
+    _StrategyPattern(
+        "canary", re.compile(r"(?m)^[ \t]*canary[ \t]*:[ \t\r]*$"), _AZURE_DEPLOYMENT_JOB
+    ),
 )
 _STRATEGY_VALUES: Mapping[str, str] = MappingProxyType(
     {
@@ -2094,7 +2107,8 @@ def detect_deploy_strategy(snap: RepoSnapshot, extra: Iterable[str] = ()) -> Str
 # --------------------------------------------------------------------------- CI findings
 
 _RED_BUILD = re.compile(
-    r"(?im)^\s*(?:-\s*)?(?:continue-on-error|allow_failure|continueOnError)\s*:\s*[\"']?true\b"
+    r"(?im)^[ \t]*(?:-[ \t]*)?(?:continue-on-error|allow_failure|continueOnError)[ \t]*:[ \t]*"
+    r"[\"']?true\b"
 )
 _OR_TRUE = re.compile(
     r"(?i)(?<![\w-])(?:pytest|npm\s+(?:run\s+)?test|yarn\s+test|jest|vitest|mocha|go\s+test|dotnet\s+test"
@@ -2213,7 +2227,9 @@ def _runs_tests(ci: CiFile, text: str) -> bool:
 # --------------------------------------------------------------------------- flags
 
 _FLAG_CALL = re.compile(
-    r"(?:(?P<recv>[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*){0,4})\??\.)?"
+    # The lookbehind starts a receiver only at an identifier boundary; without it the
+    # optional receiver re-scans every suffix of a long identifier (quadratic on minified JS).
+    r"(?<![\w$])(?:(?P<recv>[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*){0,4})\??\.)?"
     r"(?P<fn>is_enabled|isEnabled|IsEnabled|IsEnabledAsync|is_feature_enabled|isFeatureEnabled"
     r"|variation|boolVariation|bool_variation|BoolVariation|stringVariation|string_variation"
     r"|StringVariation|getBooleanValue|get_boolean_value|GetBooleanValue|GetBooleanValueAsync"
@@ -2581,7 +2597,7 @@ def _deploy_scripts(snap: RepoSnapshot) -> list[str]:
         f.path
         for f in snap.files
         if f.path.rsplit("/", 1)[-1] == "Makefile"
-        and re.search(r"(?m)^deploy[\w-]*\s*:", snap.read(f.path))
+        and re.search(r"(?m)^deploy[\w-]*[ \t]*:", snap.read(f.path))
     ]
     return sorted(found)
 

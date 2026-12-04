@@ -51,8 +51,9 @@ findings the analyzers miss or misreport (open a normal issue), and Claude Code'
 ### Threats and mitigations
 
 **1. Hooks run on every edit.** `pre-write`/`post-write` fire on `Write|Edit|MultiEdit`;
-`pre-bash` fires on `git add`, `curl`, `wget`, `terraform` and `pip` commands; `session-start`,
-`user-prompt` and `stop` fire on their events.
+`pre-bash` fires on every Bash command (commands that mention none of `git`, `curl`, `wget`,
+`terraform`, `tofu`, `terragrunt` or `pip` return before any configuration is read);
+`session-start`, `user-prompt` and `stop` fire on their events.
 
 - Every hook goes through one runtime that reads at most 2 MB of stdin, arms a 1.5 s watchdog
   (`os._exit(0)`), catches every exception and always exits 0. `hooks.json` sets
@@ -62,16 +63,32 @@ findings the analyzers miss or misreport (open a normal issue), and Claude Code'
   need and never run the full review.
 - File reads skip FIFOs, devices and files over 1 MB, never follow symlinks out of the
   repository root, and cap line lengths before regexes run (the available ReDoS defence).
-  Configured globs are capped in length and wildcard count.
+  `.pragmatic-arch.json` and the policy file must be regular files of at most 256 KB (the
+  baseline at most 16 MB), are opened non-blocking and re-checked on the open descriptor, and a
+  symlinked config may not point outside the repository; a FIFO, device, oversized file, invalid
+  UTF-8 or absurdly nested JSON is a configuration error (security hooks then use the
+  policy-raised defaults). Hooks do no regex work on texts over 200 KiB (they stay silent;
+  `pa review` still covers those files). Configured globs are capped in length and wildcard
+  count.
 - Blocking is limited to high-precision rules: secret material in new text, staging secret
   files, and (only in the `strict` profile) declared module boundaries.
 
 **2. Repository content is untrusted.**
 
 - `.pragmatic-arch.json` can tighten hook behaviour but organisation policy floors cannot be
-  lowered by it: `min_security_block`, `locked_rules` (cannot be disabled) and
-  `max_ignore_globs`. An invalid or unreadable project config makes the security hooks fall
-  back to policy-raised defaults, never to "off".
+  lowered by it: `min_security_block`, `locked_rules` and `max_ignore_globs`. A locked rule
+  cannot be suppressed by anything in the repository: not `disabled_rules`, inline
+  `pa-ignore[...]`/`pa-ignore[*]`, `ignore_paths` nor the baseline. While a policy is active,
+  catch-all `ignore_paths` entries (`**`, `*`, `[!.]*` ...) are dropped as a policy violation
+  (`doctor` shows the warning) and the pre-write guard never lets the repository suppress a
+  secret finding (the deny reason then does not advertise `pa-ignore`). An invalid or
+  unreadable project config makes the security hooks fall back to policy-raised defaults,
+  never to "off".
+- `docs_dir`, `adr_dir` and `pa adr --dir` must be relative paths without `..`; the resolved
+  directory (symlinks followed) must stay inside the repository, so `pa adr new` cannot be
+  steered outside it. ADR records are created with a hard link that fails when the name
+  already exists (even as a planted symlink); the baseline, ADR index and reports are written
+  atomically and a symlinked destination is refused.
 - Without an organisation policy, a repository's own config can switch its hooks off
   (`"hooks": {"enabled": false}` or `"security_block": "off"`). With a policy in place the
   secret and command guards keep running. Administrators who need guarantees should deploy a
@@ -81,19 +98,29 @@ findings the analyzers miss or misreport (open a normal issue), and Claude Code'
 - `git` runs read-only with `-c core.fsmonitor= -c core.hooksPath=/dev/null
   -c core.quotepath=off`, `--no-ext-diff --no-textconv`, `GIT_TERMINAL_PROMPT=0`,
   `GIT_OPTIONAL_LOCKS=0`, stdin from `/dev/null`, a timeout and, on Windows, no console window,
-  so repository config cannot make git run programs.
+  so repository config cannot make git run programs. The executable is resolved to an absolute
+  path from absolute `PATH` entries only (never the working directory or the repository, which
+  Windows `CreateProcess` would otherwise search), `GIT_DIR`, `GIT_WORK_TREE`,
+  `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` and
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES` are removed from its environment, and history is read with
+  `git log -z` so a file named `a => b.py` is never parsed as a rename.
 
 **3. What reaches the model through hooks.** Hook output is added to the conversation and sent
-to the model like any other context. It is written as facts, never as instructions, and built
-only from values the plugin controls:
+to the model like any other context. It is written as facts, never as instructions, from
+fixed templates plus a few repository-controlled **names**. Every such name (ADR titles and
+slugs, file paths, configured module names, infrastructure components) is rendered as quoted
+data: characters outside `[A-Za-z0-9 ._/-]` are dropped, it is capped at 40 characters and
+wrapped in double quotes, and the SessionStart header says that quoted names are repository
+data. Free text from repository files (evidence lines, ADR bodies, Event Storming board and
+story text, prompts) is never included.
 
 | Hook | Channel | Content | Cap |
 |---|---|---|---|
-| `session-start` | `additionalContext` | Evolution stage, finding counts and rule ids from the cached review (≤ 30 days old, schema-checked), sanitised paths, ADR count and titles taken from file names restricted to `[a-z0-9-]`, next journey step | 800 chars |
+| `session-start` | `additionalContext` | Evolution stage, finding counts and rule ids from the cached review (≤ 30 days old, schema-checked), quoted file paths, ADR count, numbers and quoted titles from file names matching the linter's ASCII pattern, next journey step | 800 chars |
 | `user-prompt` | `additionalContext` | A fixed pragmatism note naming a skill and a command; the prompt is never echoed | 400 chars |
-| `post-write` | `additionalContext` (or `decision: block` for boundaries in `strict`) | Rule id, severity, sanitised `path:line`, redacted message and remedy for at most 3 findings | 600 chars per edit; silent after 8 notes per session |
-| `pre-write`, `pre-bash` | `permissionDecisionReason` | Rule id, why it was denied or needs approval, the remedy and `pa-ignore` syntax; never the secret value | — |
-| `stop` | `systemMessage` (shown to the user) | One ADR reminder | — |
+| `post-write` | `additionalContext` (or `decision: block` for boundaries in `strict`) | Quoted file path; rule id, severity, line, redacted analyzer message (identifiers such as table or column names may appear; configured module names are quoted) and remedy for at most 3 findings; workshop-lint findings are shown without their message because it quotes board text; quoted infrastructure component names | 600 chars per edit; silent after 8 notes per session |
+| `pre-write`, `pre-bash` | `permissionDecisionReason` | Rule id, why it was denied or needs approval and the remedy; `pre-write` adds the `pa-ignore` syntax only when no organisation policy applies; never the secret value | — |
+| `stop` | `systemMessage` (shown to the user) | One ADR reminder with quoted component names | — |
 
 Control characters and ANSI escapes are stripped and lengths are capped before anything is
 emitted; output is a single ASCII-only JSON object.
@@ -102,11 +129,18 @@ emitted; output is a single ASCII-only JSON object.
 live in the plugin home, never in the repository, so a cloned project cannot plant a
 forged review for the SessionStart hook to inject (ADR 0005, located per ADR 0008). State files sit in a `0700`
 directory, are named by a hash of the session id (a hostile id cannot choose the path), are
-append-only, and are pruned after seven days.
+append-only, are never read through a symlink, and are pruned after seven days. The review
+cache directory is `0700` and its file, like the last-error record, is `0600`. Files written
+for the user (ADRs, the ADR index, `review --out` reports, the baseline) get the normal
+umask-based mode (`0644` under a `022` umask). A relative `PRAGMATIC_ARCH_HOME` is ignored:
+it would name a different directory for every working directory.
 
 **5. Secret redaction.** Every finding is built through one constructor that redacts evidence
-(private keys, tokens, credential assignments, connection strings). Deny messages name the
-rule, not the value. A canary test seeds known fake secrets and asserts they never appear in
+(private keys, tokens, credential assignments, connection strings). Only vendor-prefixed token
+shapes keep their first four characters (`AKIA****`, `ghp_****`), which are public format
+markers; passwords, generic keys, URL credentials and bearer tokens are masked entirely, and an
+unquoted value is masked up to the next whitespace (a `;` inside a password does not leak its
+tail). Deny messages and the hook last-error record name the rule, not the value. A canary test seeds known fake secrets and asserts they never appear in
 reports, caches, hook output or CI artifacts.
 
 **6. No network, no telemetry.** The runtime is the Python standard library only, opens no
@@ -129,8 +163,14 @@ pinned Claude Code version. Users and administrators can pin the marketplace to 
   complement, not replace, a security review, SAST and dependency scanning.
 - The secret guard sees only `Write`, `Edit` and `MultiEdit` tool calls; text written by other
   means (for example a shell redirect) is not scanned before it lands.
-- `pre-bash` runs only for commands that start with the filtered programs; a compound command
-  that starts with something else is not inspected.
+- `pre-bash` sees every Bash command but only names it can read: `git add -A`, `git add .`,
+  globs, paths fed through `xargs` or variables, obfuscated or encoded commands and nesting
+  deeper than three `sh -c`/`eval` levels are not inspected, even when a tracked-secret
+  candidate exists in the working tree.
+- Texts over 200 KiB are not scanned by the hooks (fail-open); `pa review` still reports them.
+- `ignore_paths` still removes files from the `pa review` listing, so a locked rule cannot fire
+  on a file the listing skips; under a policy, catch-all globs are dropped and
+  `max_ignore_globs` bounds the rest.
 - Repository text that Claude reads with its own tools can still contain prompt injection; that
   is a general Claude Code risk the plugin cannot remove.
 - Without an organisation policy, a repository can disable its own hooks through its config.

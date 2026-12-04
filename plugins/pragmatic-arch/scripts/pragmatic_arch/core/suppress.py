@@ -2,6 +2,8 @@
 
 A Chain of Responsibility decides whether a finding is dropped and why
 (:func:`suppression_reason`): disabled rule → ignored path → inline comment → baseline.
+Rules locked by an organisation policy (``Config.locked_rules``) never enter the chain:
+nothing in the repository can suppress them.
 Inline comments work in any language because only the marker is parsed::
 
     cursor.execute(sql)  # pa-ignore[SEC-SQLI-001]: input comes from an allow-list
@@ -28,12 +30,15 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from pragmatic_arch.core.config import Config, ConfigError
-from pragmatic_arch.core.fs import RepoSnapshot, path_matches_any
+from pragmatic_arch.core.config import Config, ConfigError, decode_json
+from pragmatic_arch.core.fs import RepoSnapshot, inside_root, path_matches_any, read_small_file
 from pragmatic_arch.core.model import Finding
+from pragmatic_arch.core.paths import SymlinkRefusedError, atomic_write_text
 
 BASELINE_PATH = ".pragmatic-arch/baseline.json"
 """Baseline location relative to the repository root."""
+MAX_BASELINE_BYTES = 16 << 20
+"""Largest baseline read (tens of thousands of entries); bigger files are refused."""
 
 _MARKER = re.compile(r"pa-ignore\[([^\]]*)\]")
 _WILDCARD = "*"
@@ -124,16 +129,21 @@ def load_baseline(root: Path) -> frozenset[str]:
         Fingerprints to suppress.
 
     Raises:
-        ConfigError: When the file is unreadable or malformed (``--baseline ignore``
-            lets users proceed anyway).
+        ConfigError: When the file is unsafe (FIFO, device, oversized, symlink out of the
+            repository), unreadable or malformed (``--baseline ignore`` lets users
+            proceed anyway).
     """
     path = Path(root) / BASELINE_PATH
-    if not path.exists():
-        return frozenset()
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+        raw = read_small_file(path, max_bytes=MAX_BASELINE_BYTES, root=root)
+    except FileNotFoundError:
+        return frozenset()
+    except OSError as exc:
         raise _baseline_error(path, str(exc)) from exc
+    try:
+        data = decode_json(raw)
+    except ConfigError as exc:
+        raise _baseline_error(path, exc.reason) from exc
     if isinstance(data, dict):
         data = data.get("fingerprints")
     if not isinstance(data, list):
@@ -153,6 +163,10 @@ def write_baseline(root: Path, findings: Iterable[Finding]) -> Path:
 
     Returns:
         Path of the written file.
+
+    Raises:
+        ConfigError: When ``.pragmatic-arch`` resolves outside the repository or the
+            baseline is a symlink (a cloned repository must not redirect the write).
     """
     entries = {
         f.fingerprint(): {
@@ -164,10 +178,14 @@ def write_baseline(root: Path, findings: Iterable[Finding]) -> Path:
         for f in findings
     }
     path = Path(root) / BASELINE_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if not inside_root(root, path.parent):
+        raise _baseline_error(path, f"{path.parent.name} resolves outside the repository")
     ordered = [entries[key] for key in sorted(entries)]
-    path.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return path
+    content = json.dumps(ordered, indent=2, ensure_ascii=False) + "\n"
+    try:
+        return atomic_write_text(path, content, refuse_symlink=True)
+    except SymlinkRefusedError as exc:
+        raise _baseline_error(path, str(exc)) from exc
 
 
 def _disabled(rule_id: str, patterns: frozenset[str]) -> bool:
@@ -194,9 +212,8 @@ class _Subject:
 
 
 def _is_disabled(s: _Subject) -> bool:
-    """Tell whether the finding's rule is disabled (and not locked by policy)."""
-    rule_id = s.finding.rule_id
-    return _disabled(rule_id, s.cfg.disabled_rules) and not _disabled(rule_id, s.cfg.locked_rules)
+    """Tell whether the finding's rule is disabled."""
+    return _disabled(s.finding.rule_id, s.cfg.disabled_rules)
 
 
 def _is_ignored_path(s: _Subject) -> bool:
@@ -238,8 +255,11 @@ def suppression_reason(
         baseline: Accepted fingerprints.
 
     Returns:
-        ``"disabled"``, ``"ignored-path"``, ``"inline"``, ``"baseline"`` or ``None``.
+        ``"disabled"``, ``"ignored-path"``, ``"inline"``, ``"baseline"`` or ``None``
+        (always ``None`` for a rule locked by the organisation policy).
     """
+    if _disabled(finding.rule_id, cfg.locked_rules):
+        return None
     subject = _Subject(finding, snap, cfg, baseline)
     return next((reason for reason, check in _CHAIN if check(subject)), None)
 

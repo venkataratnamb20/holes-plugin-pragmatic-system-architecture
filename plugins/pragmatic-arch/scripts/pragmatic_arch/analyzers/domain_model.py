@@ -1093,8 +1093,10 @@ _JAVA_SETTER = re.compile(r"set[A-Z0-9_]")
 _PUBLIC_SET = re.compile(r"(?<!private )(?<!protected )(?<!internal )\bset\b")
 _FLOW = re.compile(r"\b(?:if|for|foreach|while|switch|throw|try)\b")
 _TYPED_DECL = re.compile(r"\b([A-Z][\w]*)(?:<[^<>;(){}]*>)?\??\s+([a-z_$][\w$]*)\s*(?=[,)=;:])")
-_TS_TYPED = re.compile(r"([A-Za-z_$][\w$]*)\s*\??\s*:\s*([A-Z][\w$]*)")
-_NEW_BINDING = re.compile(r"([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?new\s+([A-Z][\w$]*)")
+# ``(?<![\w$])`` starts a name only at an identifier boundary; without it every suffix of a
+# long identifier is re-scanned (quadratic on minified or generated code).
+_TS_TYPED = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*)\s*\??\s*:\s*([A-Z][\w$]*)")
+_NEW_BINDING = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?new\s+([A-Z][\w$]*)")
 _MEMBER_WRITE = re.compile(r"\b([A-Za-z_$][\w$]*)\s*\.\s*[A-Za-z_$][\w$]*\s*[-+*/%]?=(?![=>])")
 _SETTER_CALL = re.compile(r"\b([A-Za-z_$][\w$]*)\s*\.\s*set[A-Z_][\w$]*\s*\(")
 _REPO_CALL = re.compile(

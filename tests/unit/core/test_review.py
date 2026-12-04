@@ -6,7 +6,7 @@ import json
 import os
 import types
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -449,3 +449,91 @@ def test_truncated_snapshots_and_unlistable_roots_are_noted(
         review.ReviewOptions(write_cache=False, import_module=_no_modules),
     )
     assert missing.errors[0].startswith("review: cannot list .")
+
+
+def test_incomplete_analyzers_are_recorded_in_the_meta_metrics(
+    repo: Path, context: Context
+) -> None:
+    report = review.run_review(
+        repo,
+        default_config(),
+        context,
+        [_crashing("boom"), _static("history", errors=("skipped: needs a git repository",))],
+        review.ReviewOptions(
+            write_cache=False,
+            import_module=_no_modules,
+            max_files=1,
+            load_errors=("modules: failed to import (SyntaxError: bad)",),
+        ),
+    )
+    meta = report.metrics("review")
+    assert meta["crashed"] == ["boom"]
+    assert meta["load_failures"] == ["modules: failed to import (SyntaxError: bad)"]
+    crash, *others = meta["incomplete"]  # type: ignore[misc]
+    assert crash.startswith("boom: analyzer crashed: RuntimeError: password=")
+    assert "hunt" not in crash  # generic secrets are fully masked, not prefix-kept
+    assert others == [
+        "history: skipped: needs a git repository",
+        "modules: failed to import (SyntaxError: bad)",
+        "snapshot: truncated at 1 files",
+    ]
+    assert "modules: failed to import (SyntaxError: bad)" in report.result("review").errors  # type: ignore[union-attr]
+    assert "Stage:" not in review.summary_text(report, Path("/o/architecture-review.md"))
+    report = replace(report, stage={"stage": 2, "label": None})
+    text = review.summary_text(report, Path("/o/architecture-review.md"))
+    assert "Stage: 2\n" in text
+    assert "Top findings: none" in text
+    line = review.incomplete_line(report)
+    assert line is not None
+    assert line.startswith("pa: 4 analyzers incomplete: boom (analyzer crashed")
+    assert review.incomplete_line(Report("/r", "t", "v", ())) is None
+
+
+@pytest.mark.parametrize(
+    ("metrics", "fail_on", "expected"),
+    [
+        ({"crashed": ["boom"]}, "none", 0),
+        ({"crashed": ["boom"]}, "high", 3),
+        ({"load_failures": ["x: not available"]}, "low", 3),
+        ({"incomplete": ["history: skipped"]}, "high", 0),
+        ({"incomplete": ["history: skipped"]}, "medium", 1),
+    ],
+)
+def test_exit_status_3_when_an_analyzer_crashed_or_failed_to_load(
+    metrics: dict[str, object], fail_on: str, expected: int
+) -> None:
+    report = Report(
+        "/r",
+        "t",
+        "v",
+        (
+            AnalyzerResult("a", (_finding("x.py", 1, severity=Severity.MEDIUM),), {}),
+            AnalyzerResult("review", (), metrics),
+        ),
+    )
+    assert review.exit_status(report, fail_on) == expected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_cache_is_private_and_reports_are_shared(
+    repo: Path, context: Context, tmp_path: Path
+) -> None:
+    import stat
+
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "data")}
+    old = os.umask(0o022)
+    try:
+        report = review.run_review(
+            repo,
+            default_config(),
+            context,
+            [_static("ok")],
+            review.ReviewOptions(import_module=_no_modules, env=env),
+        )
+        md, js = review.write_outputs(tmp_path / "out", report)
+    finally:
+        os.umask(old)
+    cache = review.cache_path(repo, env)
+    assert stat.S_IMODE(cache.stat().st_mode) == 0o600
+    assert stat.S_IMODE(cache.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(md.stat().st_mode) == stat.S_IMODE(js.stat().st_mode) == 0o644

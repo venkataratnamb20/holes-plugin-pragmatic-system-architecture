@@ -19,9 +19,10 @@ a calculator run it with `--help` for the exact flags.
 | Question about | `group calc` |
 |---|---|
 | downtime allowed by an availability target | `sla downtime --availability A` |
+| the same for an SLA covering business hours only | `sla downtime --availability A --hours-per-day H --days-per-week D` |
 | availability of dependent services | `sla composite --expr "serial(A, parallel(B, C))"` |
-| how many deploys fit the downtime budget | `sla budget --availability A --deploys-per-month N --downtime-per-deploy-min M` |
-| what an hour of downtime costs | `sla downtime-cost --revenue-per-hour R` |
+| how many deploys fit the downtime budget | `sla budget --availability A --deploys-per-month N --downtime-per-deploy-min M` (add the window flags and `--deploys-outside-window` for off-hours deploys) |
+| what downtime costs at each number of nines | `sla downtime-cost --availability A B --revenue-per-hour R` |
 | requests per second from users or daily volume | `capacity rps` (report average, peak and the 3× check) |
 | instances needed | `capacity instances --rps X --latency-ms L` |
 | storage growth and its cost | `capacity storage` |

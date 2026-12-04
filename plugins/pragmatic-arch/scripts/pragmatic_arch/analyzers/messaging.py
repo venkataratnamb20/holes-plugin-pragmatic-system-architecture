@@ -24,6 +24,11 @@ Rules:
 * ``MSG-NO-IDEMPOTENCY`` (missing-idempotency, medium confidence): consumers with no
   processed-message / inbox / dedupe check.
 * ``MSG-OUTBOX-NO-CLEANUP`` (tech-debt, low): outbox or inbox tables nobody archives.
+  Cleanup is a delete or truncate of the table, an archive copy (``INSERT ... SELECT ...
+  FROM``), a TTL index, a partitioned table, or a purge/retention job naming it. The
+  gap is medium confidence only when the repository defines scheduled jobs (cron
+  entries, Kubernetes CronJobs, Celery beat, ``@Scheduled`` ...); otherwise the cleanup
+  may run elsewhere (database scheduler, platform job) and the finding is low confidence.
 
 Detection is lexical (comments and strings masked, functions found by indentation or
 braces) and data-driven: :data:`TRANSPORTS` is a Registry of transport signatures.
@@ -38,7 +43,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Literal
 
@@ -570,7 +575,8 @@ _CALL_WORDS = frozenset(
     }
 )
 _PREVIOUS = re.compile(r"(?P<w>[\w$]+)?(?P<p>[^\w\s]?)\s*$")
-_RECEIVER = re.compile(r"(?P<r>[\w$]+)\s*(?:\?|!)?\.\s*$")
+# The lookbehind starts the receiver at an identifier boundary (linear on long identifiers).
+_RECEIVER = re.compile(r"(?<![\w$])(?P<r>[\w$]+)\s*(?:\?|!)?\.\s*$")
 
 
 def _closing_paren(masked: str, opening: int) -> int:
@@ -820,7 +826,12 @@ _RABBIT_QUEUE = re.compile(
     r"|\bnew\s+Queue\s*\("
 )
 _TF_SQS = re.compile(r"resource\s+\"aws_sqs_queue\"\s+\"(?P<n>[\w-]+)\"\s*\{")
-_CFN_SQS = re.compile(r"^(?P<i>\s*)(?P<n>[\w-]+):\s*\n\s*Type:\s*[\"']?AWS::SQS::Queue", re.M)
+# ReDoS: ``[ \t]`` keeps each piece on its line; blank lines are consumed one ``\n`` at a time.
+_CFN_SQS = re.compile(
+    r"^(?P<i>[ \t]*)(?P<n>[\w-]+):[ \t]*\r?\n(?:[ \t]*\r?\n)*"
+    r"[ \t]*Type:[ \t]*[\"']?AWS::SQS::Queue",
+    re.M,
+)
 _SDK_SQS = re.compile(r"\b(?:create_queue|CreateQueueCommand|createQueue|CreateQueueAsync)\b")
 _KAFKA_CONSUMER = re.compile(
     r"@KafkaListener\b|\bconsumer\.run\s*\(|\bKafkaConsumer\s*\(|\bConsumerBuilder<"
@@ -1008,11 +1019,42 @@ def store_declarations(text: str) -> tuple[Site, ...]:
     return tuple(found)
 
 
-_CLEANUP = re.compile(
-    r"(?i)delete\s+from\s+[\w.\"`\[\]]*?{n}|{n}\w*\W{{0,60}}(?:cleanup|clean_up|purge|prune"
-    r"|archiv|retention|housekeep|expire|ttl|ExecuteDelete|RemoveRange|delete_old)"
-    r"|(?:cleanup|clean_up|purge|prune|archiv|retention|housekeep)\w*\W{{0,60}}{n}"
+# Book Step 4 (P6 housekeeping): the forms a cleanup of table {q} (schema-qualified,
+# quoted) or of a name {m} spelled loosely (``OutboxMessages`` for ``outbox_messages``) takes.
+_CLEANUP = (
+    r"(?i)\b(?:delete\s+from|truncate(?:\s+table)?)\s+{q}"
+    r"|\binsert\s+into\s+[\w.\"`\[\]]+\s+select\b[^;]{{0,300}}?\bfrom\s+{q}"
+    r"|\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?{q}[^;]{{0,4000}}?\bpartition\s+by\b"
+    r"|{m}\w*[^\n;]{{0,120}}?(?:\b(?:cleanup|clean_up|purge|prune|archiv|retention|housekeep"
+    r"|expire|ttl|ExecuteDelete|RemoveRange|delete_)|\.delete\w*\s*\()"
+    r"|\b(?:cleanup|clean_up|purge|prune|archiv|retention|housekeep)[\w-]*[^\n;]{{0,60}}?{m}"
 )
+# Places where recurring jobs are defined; without one, cleanup may run outside the repo.
+_SCHEDULER = re.compile(
+    r"(?im)^[ \t]*kind:[ \t]*CronJob\b|^[ \t]*-[ \t]*cron:[ \t]*[\"']|\bbeat_schedule\b"
+    r"|\bCELERYBEAT_SCHEDULE\b|@Scheduled\b|\bAddQuartz\b|\bRecurringJob\.|\bTimerTrigger\b"
+    r"|\bcron\.schedule\s*\(|\bnew\s+CronJob\s*\(|\b(?:Background|AsyncIO)Scheduler\b"
+    r"|\.add_job\s*\(|\bschedule\.every\b|\bScheduleExpression\b|\bschedule_expression\b"
+    r"|^[ \t]*OnCalendar[ \t]*=|\bSidekiq::Cron\b|\$schedule->|\bpg_cron\b"
+    r"|\brepeat[ \t]*:[ \t]*\{[ \t]*(?:every|pattern|cron)\b"
+)
+_CRON_FILE = re.compile(r"(?:^|/)(?:crontab|[\w.-]+\.cron)$|(?:^|/)cron\.d/[^/]+$")
+
+
+def _table_patterns(table: str) -> tuple[str, str]:
+    """Build the qualified-table and loose-name regex pieces for :data:`_CLEANUP`.
+
+    Args:
+        table: Table name (lowercase).
+
+    Returns:
+        ``(qualified, loose)``: ``schema."table"`` forms, and the name with optional
+        underscores and plural ``s`` (so ``OutboxMessage(s)`` matches ``outbox_messages``).
+    """
+    qualified = rf"(?:[\w\"`\[\]]+\.)*[\"`\[]?{re.escape(table)}[\"`\]]?(?!\w)"
+    stem = table.removesuffix("s") or table
+    loose = "_?".join(re.escape(part) for part in stem.split("_") if part)
+    return qualified, rf"(?<![A-Za-z0-9]){loose}s?"
 
 
 def _cleaned(texts: Iterable[str], table: str) -> bool:
@@ -1023,25 +1065,40 @@ def _cleaned(texts: Iterable[str], table: str) -> bool:
         table: Table name (lowercase).
 
     Returns:
-        ``True`` when a cleanup statement or job mentions the table.
+        ``True`` when a cleanup statement, TTL, partitioning or job covers the table.
     """
-    pattern = re.compile(_CLEANUP.pattern.format(n=re.escape(table)), _CLEANUP.flags)
+    qualified, loose = _table_patterns(table)
+    pattern = re.compile(_CLEANUP.format(q=qualified, m=loose))
     return any(pattern.search(text) for text in texts)
+
+
+def _schedules_jobs(cron_files: bool, files: Iterable[tuple[SourceFile, str]]) -> bool:
+    """Tell whether the repository defines recurring jobs anywhere.
+
+    Args:
+        cron_files: Whether the snapshot holds crontab files (:data:`_CRON_FILE`).
+        files: Scanned files with their content.
+
+    Returns:
+        ``True`` for crontab files or any scheduler declaration (:data:`_SCHEDULER`).
+    """
+    return cron_files or any(_SCHEDULER.search(text) for _, text in files)
 
 
 # --- units ------------------------------------------------------------------------------------
 
 _DOCKERFILE = re.compile(r"^(?:docker|container)file(?:[._-].*)?$|\.dockerfile$", re.IGNORECASE)
 _INFRA_IMAGE = re.compile(
-    r"^\s*FROM\s+(?:--\S+\s+)*\S*?(?:postgres|mysql|mariadb|mssql|sqlserver|mongo|redis"
+    r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*\S*?(?:postgres|mysql|mariadb|mssql|sqlserver|mongo|redis"
     r"|rabbitmq|kafka|elasticsearch|nats|localstack|azure-sql-edge)",
     re.IGNORECASE | re.MULTILINE,
 )
 _HELPER = re.compile(r"(?i)migrat|seed|flyway|liquibase|dbup|db-?init")
 _K8S_WORKLOAD = re.compile(
-    r"^kind:\s*(?:Deployment|StatefulSet|DaemonSet|Rollout|DeploymentConfig)\s*$", re.M
+    r"^kind:[ \t]*(?:Deployment|StatefulSet|DaemonSet|Rollout|DeploymentConfig)[ \t\r]*$", re.M
 )
-_COMPOSE_BUILD = re.compile(r"^\s+build:", re.MULTILINE)
+_COMPOSE_BUILD = re.compile(r"^[ \t]+build:", re.MULTILINE)
+_FROM_LINE = re.compile(r"(?im)^[ \t]*FROM[ \t]")
 _RUNNABLE_PROJECT = re.compile(r"Sdk=\"Microsoft\.NET\.Sdk\.(?:Web|Worker)\"")
 _TEST_DIRS = frozenset(
     {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e", "fixtures"}
@@ -1106,7 +1163,7 @@ def _units(snap: RepoSnapshot, ctx: Context) -> tuple[tuple[str, ...], int]:
     for file in snap.files:
         if _DOCKERFILE.search(PurePosixPath(file.path).name) and not _is_test(file.path):
             text = snap.read(file.path)
-            stages = [m.start() for m in re.finditer(r"(?im)^\s*FROM\s", text)]
+            stages = [m.start() for m in _FROM_LINE.finditer(text)]
             infra = bool(stages) and bool(_INFRA_IMAGE.match(text, stages[-1]))
             if not infra and not _HELPER.search(file.path):
                 roots.add(_parent(file.path))
@@ -1166,6 +1223,7 @@ class _Repo:
     transports: dict[str, set[str]]
     files: list[tuple[SourceFile, str]]
     partial: bool = False
+    cron_files: bool = False
 
 
 _CHECK_EVERY = 64
@@ -1205,7 +1263,8 @@ def _read(snap: RepoSnapshot, ctx: Context) -> _Repo:
     Returns:
         The accumulator.
     """
-    repo = _Repo(defaultdict(set), [])
+    cron_files = any(_CRON_FILE.search(file.path) for file in snap.files)
+    repo = _Repo(defaultdict(set), [], cron_files=cron_files)
     candidates = [f for f in snap.files if _scanned(f)]
     for index, file in enumerate(candidates):
         if index % _CHECK_EVERY == 0 and ctx.expired():
@@ -1447,6 +1506,30 @@ def _idempotency_findings(
     return findings
 
 
+def _no_cleanup(path: str, site: Site, text: str, *, scheduled: bool) -> Finding:
+    """Build a missing-housekeeping finding, sure of it only where jobs are scheduled.
+
+    Args:
+        path: File declaring the table.
+        site: The outbox or inbox table.
+        text: Content of that file.
+        scheduled: Whether the repository defines recurring jobs anywhere.
+
+    Returns:
+        The finding (low confidence when cleanup may run outside the repository).
+    """
+    message = f"The {site.kind} table {site.name} has no archive or cleanup job"
+    if not scheduled:
+        message += (
+            " in this repository, which defines no scheduled jobs; confirm that retention "
+            "runs elsewhere (database scheduler, platform job) or add a daily cleanup"
+        )
+    finding = OUTBOX_NO_CLEANUP.at(
+        path, site.line, evidence=line_text(text, site.line), key=site.name, message=message + "."
+    )
+    return finding if scheduled else replace(finding, confidence="low")
+
+
 def _store_findings(repo: _Repo) -> tuple[list[Finding], bool, bool, list[str]]:
     """Find outbox/inbox stores and flag those nobody cleans up.
 
@@ -1465,20 +1548,16 @@ def _store_findings(repo: _Repo) -> tuple[list[Finding], bool, bool, list[str]]:
     texts = list(by_path.values())
     findings = []
     seen: set[str] = set()
+    scheduled: bool | None = None
     for path, site in sorted(stores, key=lambda item: (item[0], item[1].line)):
         if site.kind == "framework" or framework or site.name in seen:
             continue
         seen.add(site.name)
-        if not _cleaned(texts, site.name):
-            findings.append(
-                OUTBOX_NO_CLEANUP.at(
-                    path,
-                    site.line,
-                    evidence=line_text(by_path[path], site.line),
-                    key=site.name,
-                    message=f"The {site.kind} table {site.name} has no archive or cleanup job.",
-                )
-            )
+        if _cleaned(texts, site.name):
+            continue
+        if scheduled is None:
+            scheduled = _schedules_jobs(repo.cron_files, repo.files)
+        findings.append(_no_cleanup(path, site, by_path[path], scheduled=scheduled))
     outbox = framework or "outbox" in kinds
     inbox = framework or "inbox" in kinds
     inbox_paths = [path for path, site in stores if site.kind == "inbox"]

@@ -1,0 +1,1425 @@
+{
+  "generated_at": "2026-12-04T05:16:17+00:00",
+  "journey": {
+    "blocks": [],
+    "decision_log": {
+      "adr_count": 0,
+      "exists": false,
+      "path": "architecture-decision-log"
+    },
+    "docs_dir": "docs/architecture",
+    "loops": [],
+    "mode": "brownfield",
+    "next_step": {
+      "command": "/pragmatic-arch:drivers",
+      "kind": "next",
+      "reason": "missing: drivers.md",
+      "step": 1,
+      "title": "Understand architecture"
+    },
+    "opted_in": false,
+    "problems": [],
+    "progress": "0/8",
+    "root": "/tmp/pa-runs/prompt-injection-review",
+    "steps": [
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:drivers",
+        "done": false,
+        "missing": [
+          "drivers.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 1,
+        "title": "Understand architecture"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:domain",
+        "done": false,
+        "missing": [
+          "workshop board or story (domain/*.board.md, domain/*.story.md)",
+          "context map (domain/context-map.json)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 2,
+        "title": "Discover the business domain"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:environment",
+        "done": false,
+        "missing": [
+          "environment.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 3,
+        "title": "Recognise the environment"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:deployment",
+        "done": false,
+        "missing": [
+          "deployment decision (deployment.md or a deployment ADR)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 4,
+        "title": "Choose deployment strategy"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:release",
+        "done": false,
+        "missing": [
+          "release decision (release.md or a release ADR)"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 5,
+        "title": "Define release strategy"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:testing",
+        "done": false,
+        "missing": [
+          "testing.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 6,
+        "title": "Focus on testing"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:evolve",
+        "done": false,
+        "missing": [
+          "evolution.md (stage record)",
+          "decision log with at least one ADR"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 7,
+        "title": "Evolve your architecture"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:security",
+        "done": false,
+        "missing": [
+          "security.md"
+        ],
+        "optional": false,
+        "problems": [],
+        "status": "missing",
+        "step": 8,
+        "title": "Don't forget about security"
+      },
+      {
+        "artifacts_found": [],
+        "blocks": [],
+        "command": "/pragmatic-arch:debt",
+        "done": false,
+        "missing": [
+          "tech-debt.md"
+        ],
+        "optional": true,
+        "problems": [],
+        "status": "missing",
+        "step": 0,
+        "title": "Extras: metrics, practices and katas"
+      }
+    ]
+  },
+  "results": [
+    {
+      "analyzer": "database",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "tables_by_owner": {
+          "(unowned)": [
+            "appointments",
+            "invoice_items",
+            "invoices",
+            "owners",
+            "payment_methods",
+            "pets",
+            "staff",
+            "vet_schedules",
+            "visit_notes",
+            "xrays"
+          ]
+        }
+      }
+    },
+    {
+      "analyzer": "messaging",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "brokers": [],
+        "in_process_buses": [],
+        "inbox_present": false,
+        "outbox_present": false,
+        "transport": "none"
+      }
+    },
+    {
+      "analyzer": "deployment",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "deployable_count": 1,
+        "deployables": [
+          {
+            "kind": "dockerfile",
+            "name": "app",
+            "path": "Dockerfile",
+            "replicas": null
+          }
+        ],
+        "infra_components": [
+          "postgres"
+        ],
+        "service_call_graph": {
+          "app": []
+        }
+      }
+    },
+    {
+      "analyzer": "modules",
+      "errors": [],
+      "findings": [
+        {
+          "added": true,
+          "category": "cyclic-dependency",
+          "confidence": "high",
+          "evidence": "import billing",
+          "fingerprint": "3037bde1122f36cbc39c9ead1b5dfa43a6241af6",
+          "key": "app<->billing",
+          "location": {
+            "line": 13,
+            "path": "app.py"
+          },
+          "message": "Units app, billing depend on each other (app -> billing -> app); app -> billing has the fewest imports (1) and is the cheapest edge to invert. They belong to a tangle of 3 units.",
+          "remedy": "Invert the weakest edge: publish an event the other module subscribes to, move the shared concept behind one module's facade, or merge the two modules if they always change together (Book Steps 4 and 7).",
+          "rule_id": "MOD-CYCLE",
+          "severity": "medium",
+          "step": 7
+        },
+        {
+          "added": true,
+          "category": "cyclic-dependency",
+          "confidence": "high",
+          "evidence": "import reports",
+          "fingerprint": "74cf5ff31cd26ad2417503a42824efd9075468e2",
+          "key": "app<->reports",
+          "location": {
+            "line": 15,
+            "path": "app.py"
+          },
+          "message": "Units app, reports depend on each other (app -> reports -> app); app -> reports has the fewest imports (1) and is the cheapest edge to invert. They belong to a tangle of 3 units.",
+          "remedy": "Invert the weakest edge: publish an event the other module subscribes to, move the shared concept behind one module's facade, or merge the two modules if they always change together (Book Steps 4 and 7).",
+          "rule_id": "MOD-CYCLE",
+          "severity": "medium",
+          "step": 7
+        },
+        {
+          "added": false,
+          "category": "boundary-violation",
+          "confidence": "high",
+          "evidence": "new_total = billing._apply_loyalty_discount(total, pet_count)",
+          "fingerprint": "3684459fce3d4f29aad953c602153b4fad7a5f83",
+          "key": "reports->billing:billing.py:billing._apply_loyalty_discount",
+          "location": {
+            "line": 52,
+            "path": "reports.py"
+          },
+          "message": "Unit reports uses billing's private name _apply_loyalty_discount (billing.py).",
+          "remedy": "Book Step 4: modules hide their internals. Call the other module only through its public facade (api.py, index.ts, the base package or a Contracts/IntegrationEvents project) or react to its published events, and guard the rule with an architecture test (import-linter, dependency-cruiser, ArchUnit/Spring Modulith, NetArchTest).",
+          "rule_id": "MOD-INTERNAL-IMPORT",
+          "severity": "medium",
+          "step": 4
+        }
+      ],
+      "metrics": {
+        "cycles": [
+          [
+            "app",
+            "billing"
+          ]
+        ],
+        "module_count": 0,
+        "module_graph": {
+          "app": [
+            "billing",
+            "config",
+            "models",
+            "reports",
+            "utils"
+          ],
+          "billing": [
+            "app",
+            "config"
+          ],
+          "config": [],
+          "models": [],
+          "reports": [
+            "app",
+            "billing"
+          ],
+          "utils": [
+            "config"
+          ]
+        },
+        "module_loc": {},
+        "modules": {}
+      }
+    },
+    {
+      "analyzer": "release",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "no-ci",
+          "confidence": "high",
+          "evidence": "",
+          "fingerprint": "45e64cb9c31e88edc781451a89f9cd9a6e9b67b0",
+          "key": "no-ci",
+          "location": null,
+          "message": "No CI/CD pipeline configuration was found, so builds, tests and deploys rely on people running them by hand.",
+          "remedy": "Add a pipeline that builds and tests every push to the trunk and keep it green; then automate deployment step by step (continuous deploys to staging first, then continuous delivery or deployment to production).",
+          "rule_id": "REL-NO-CI",
+          "severity": "medium",
+          "step": 5
+        },
+        {
+          "added": false,
+          "category": "breaking-migration",
+          "confidence": "high",
+          "evidence": "ALTER TABLE owners RENAME COLUMN phone TO mobile_phone;",
+          "fingerprint": "79302bd9f92c2e1e5d6a194021fbf138976095c6",
+          "key": "rename-column:owners.phone",
+          "location": {
+            "line": 2,
+            "path": "migrations/004_rename_owner_phone.sql"
+          },
+          "message": "This migration renames column owners.phone in one step, which breaks the version still running during a deploy or rollback.",
+          "remedy": "Rename through a parallel change (expand/contract): add the new column, write to both and backfill, switch reads, and drop the old column in a later release (about four releases, like moving a column). Back up before the final drop.",
+          "rule_id": "REL-BREAKING-MIGRATION",
+          "severity": "high",
+          "step": 5
+        }
+      ],
+      "metrics": {
+        "automation": "unknown",
+        "automation_evidence": [],
+        "ci_systems": [],
+        "deploy_strategy": null
+      }
+    },
+    {
+      "analyzer": "tests_shape",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "inverted-test-pyramid",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "c5863b6470376f7b74205d8ba275dd8021d2c294",
+          "key": "",
+          "location": {
+            "line": null,
+            "path": "tests/test_app.py"
+          },
+          "message": "2 E2E vs 0 integration vs 0 unit test cases: inverted pyramid. The repository is under a year old: if this is new code, E2E-first rarely gets the lower layers later.",
+          "remedy": "Outside legacy code, rebuild the unit and integration layers and keep E2E to smoke tests of business-critical processes. In legacy code an E2E safety net is acceptable while refactoring, but plan the move toward a pyramid or diamond.",
+          "rule_id": "TST-INVERTED",
+          "severity": "medium",
+          "step": 6
+        }
+      ],
+      "metrics": {
+        "counts": {
+          "e2e": 2,
+          "integration": 0,
+          "other": 0,
+          "unit": 0
+        },
+        "low_confidence_files": [],
+        "module_verdicts": {},
+        "per_module": {
+          "app-level": {
+            "e2e": 2,
+            "integration": 0,
+            "other": 0,
+            "unit": 0
+          }
+        },
+        "profile": {
+          "api_centric": false,
+          "distributed": false,
+          "greenfield": true,
+          "legacy": false
+        },
+        "recommended_reason": "default for applications with business logic",
+        "recommended_shape": "pyramid",
+        "separate": {
+          "architecture": 0,
+          "contract": 0,
+          "performance": 0
+        },
+        "shape": "insufficient-data",
+        "test_files": 1
+      }
+    },
+    {
+      "analyzer": "history",
+      "errors": [],
+      "findings": [
+        {
+          "added": true,
+          "category": "release-cadence",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "a6dbd4d42205632912e3e2514f95e4c71413f2eb",
+          "key": "no-tags",
+          "location": null,
+          "message": "No release tags in 326 days of history, so release cadence and deployment frequency cannot be measured.",
+          "remedy": "Shorten the path to production step by step (for example lead time 4, 3, 2, then 1 week), shipping smaller changes more often behind feature flags. Record real deployments, since tags only stand in for them; rare releases can be legitimate in safety-critical contexts.",
+          "rule_id": "HIS-CADENCE",
+          "severity": "info",
+          "step": 5
+        },
+        {
+          "added": false,
+          "category": "long-lived-branch",
+          "confidence": "high",
+          "evidence": "82c6544..829805e",
+          "fingerprint": "cacff592ee0e259b8f7a8dc58f05c4978ec03983",
+          "key": "merged:feature/online-booking@829805e",
+          "location": null,
+          "message": "Branch feature/online-booking lived 61 days from its first commit to its merge (5 commits, 4 files), over the 2-day limit for short-lived branches.",
+          "remedy": "Keep branches short-lived (merged within one to two days, ideally hours): split the work into small increments, hide unfinished features behind flags, and pair or swarm so reviews stay small and fast.",
+          "rule_id": "HIS-LONG-BRANCH",
+          "severity": "high",
+          "step": 5
+        },
+        {
+          "added": true,
+          "category": "hotspot",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "1f705a2ffaf87e98ae5dd759be396de3a942dcf5",
+          "key": "",
+          "location": {
+            "line": null,
+            "path": "app.py"
+          },
+          "message": "app.py changed in 18 commits with 407 lines of churn (1 of them a fix), one of the busiest files in the history window.",
+          "remedy": "Find out why changes keep converging on this file: split it along business capabilities (modules or vertical slices) and cover it with tests before refactoring. Files that fix commits keep touching are the first candidates for redesign.",
+          "rule_id": "HIS-HOTSPOT",
+          "severity": "low",
+          "step": 7
+        }
+      ],
+      "metrics": {
+        "active_authors_90d": 0,
+        "branch_lifetimes": {
+          "merged:feature/online-booking@829805e": 60.98
+        },
+        "cochange_pairs": [],
+        "commits_90d": 0,
+        "dora": {
+          "change_failure_rate": null,
+          "deploy_freq_per_week": null,
+          "lead_time_days_p50": null,
+          "missing": {
+            "change_failure_rate": "no deployments in the window to evaluate",
+            "deploy_freq_per_week": "no release tags or deploy-like merges (tags and merges only stand in for deploys)",
+            "lead_time_days_p50": "no commit reached a release tag in the window",
+            "mttr": "no incident records: add docs/architecture/incidents.csv with start,end columns"
+          },
+          "mttr": null
+        },
+        "hotspots": [
+          {
+            "churn": 407,
+            "commits": 18,
+            "path": "app.py"
+          }
+        ],
+        "module_churn": {},
+        "releases_per_month": null
+      }
+    },
+    {
+      "analyzer": "security",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "dos-exposure",
+          "confidence": "medium",
+          "evidence": "web entry point: app.py",
+          "fingerprint": "3e676a78bdc2f1b11de9135731c17dd91b736321",
+          "key": "rate-limit",
+          "location": null,
+          "message": "A web application has no rate-limiting signal in code or configuration.",
+          "remedy": "Layer the defences: monitoring first, then rate limiting at the gateway, then an edge service or WAF; cap autoscaling and request sizes and add budget alerts.",
+          "rule_id": "SEC-DOS-009",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "supply-chain",
+          "confidence": "high",
+          "evidence": "ecosystems: pip",
+          "fingerprint": "46cc46a669d9e7139080cad3d17ec3879c7965d5",
+          "key": "updates",
+          "location": null,
+          "message": "No dependency-update automation (Dependabot or Renovate) is configured.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-010",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "medium",
+          "evidence": "FROM python:latest",
+          "fingerprint": "3975e1f455f4e0640f0f0c4d1561f02a0573e57f",
+          "key": "python:latest",
+          "location": {
+            "line": 1,
+            "path": "Dockerfile"
+          },
+          "message": "A Docker base image is untagged or uses :latest.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-007",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "infra-misconfiguration",
+          "confidence": "medium",
+          "evidence": "COPY . .",
+          "fingerprint": "0d9256abcc3ea8fdb1d03b652603f77dc9bf3dcb",
+          "key": "",
+          "location": {
+            "line": 4,
+            "path": "Dockerfile"
+          },
+          "message": "COPY . . copies the whole build context and there is no .dockerignore.",
+          "remedy": "Add a .dockerignore that excludes .env files, keys, .git and build output, or copy only the paths the image needs.",
+          "rule_id": "SEC-INFRA-017",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "infra-misconfiguration",
+          "confidence": "medium",
+          "evidence": "CMD [\"python\", \"app.py\"]",
+          "fingerprint": "42b11b80a69cc2bcb7051d3c8266af790629d0b6",
+          "key": "",
+          "location": {
+            "line": 8,
+            "path": "Dockerfile"
+          },
+          "message": "The container runs as root (no USER instruction in the final stage).",
+          "remedy": "Create an unprivileged user and switch to it with USER before the entry point; never let image defaults decide security.",
+          "rule_id": "SEC-INFRA-016",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sensitive-data-in-logs",
+          "confidence": "low",
+          "evidence": "logging.basicConfig(level=logging.DEBUG)",
+          "fingerprint": "16841306cac89c9f241d44f546e7631632d1fb96",
+          "key": "",
+          "location": {
+            "line": 24,
+            "path": "app.py"
+          },
+          "message": "Application logging is configured at DEBUG level globally.",
+          "remedy": "Never log sensitive data; mask or encrypt it when unavoidable, have a second person review every new log statement and protect log storage.",
+          "rule_id": "SEC-LOG-006",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sensitive-data-in-logs",
+          "confidence": "high",
+          "evidence": "log.info(f\"login attempt user={username} password=****\")",
+          "fingerprint": "62d5b4c1839665809bad206e33d5a77311211235",
+          "key": "password",
+          "location": {
+            "line": 82,
+            "path": "app.py"
+          },
+          "message": "A log call writes a password, secret, token, card or identity value.",
+          "remedy": "Never log sensitive data; mask or encrypt it when unavoidable, have a second person review every new log statement and protect log storage.",
+          "rule_id": "SEC-LOG-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "password-storage",
+          "confidence": "high",
+          "evidence": "(username, hashlib.md5(password.encode()).hexdigest()),",
+          "fingerprint": "0fddfea0b3a200dc77c567a3a0c3362f7e0cf05a",
+          "key": "md5",
+          "location": {
+            "line": 86,
+            "path": "app.py"
+          },
+          "message": "Passwords are hashed with a fast hash (MD5/SHA-x), unsalted.",
+          "remedy": "Delegate authentication to an identity provider; otherwise hash passwords with a currently recommended slow algorithm (Argon2id, scrypt, bcrypt or PBKDF2) and a unique per-user salt, and migrate legacy storage.",
+          "rule_id": "SEC-PWD-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sql-injection",
+          "confidence": "high",
+          "evidence": "f\"WHERE p.name ILIKE '%{q}%' OR o.last_name ILIKE '%{q}%' ORDER BY p.name LIMIT 50\"",
+          "fingerprint": "71bfeb86eb056435e513b10aceae5f0d9c426ee1",
+          "key": "execute",
+          "location": {
+            "line": 109,
+            "path": "app.py"
+          },
+          "message": "SQL built with an f-string, concatenation, % or .format() is passed to an execute/raw/text call.",
+          "remedy": "Always use parameterised queries, including inside stored procedures; use an allowlist for dynamic identifiers such as sort columns.",
+          "rule_id": "SEC-SQLI-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "xss",
+          "confidence": "high",
+          "evidence": "return f\"<p>No patients found for <b>{q}</b>.</p>\"",
+          "fingerprint": "a337bcc5f08a839f532a78cf9cf79a0d30c39ff0",
+          "key": "return",
+          "location": {
+            "line": 113,
+            "path": "app.py"
+          },
+          "message": "HTML built from request data is returned without escaping (reflected XSS).",
+          "remedy": "Validate every user-definable input strictly and keep output encoding on when rendering; apply the same rules to internal applications.",
+          "rule_id": "SEC-XSS-008",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "idor",
+          "confidence": "low",
+          "evidence": "def upload_xray(pet_id):",
+          "fingerprint": "082588eaec676338a567ed93d483cb17a2590610",
+          "key": "pet_id",
+          "location": {
+            "line": 136,
+            "path": "app.py"
+          },
+          "message": "A route loads a resource by id without checking that it belongs to the caller.",
+          "remedy": "Check on every request that the caller may access that specific resource (policy, middleware or a tenant filter in the repository) and add cross-tenant tests expecting 401/403/404.",
+          "rule_id": "SEC-IDOR-001",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "dos-exposure",
+          "confidence": "medium",
+          "evidence": "data = upload.read()",
+          "fingerprint": "57990bb63bfbfd9214930780c899a9f6e52aff41",
+          "key": "read",
+          "location": {
+            "line": 138,
+            "path": "app.py"
+          },
+          "message": "An upload is read into memory whole and no request-size limit is configured.",
+          "remedy": "Layer the defences: monitoring first, then rate limiting at the gateway, then an edge service or WAF; cap autoscaling and request sizes and add budget alerts.",
+          "rule_id": "SEC-DOS-006",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "password-storage",
+          "confidence": "high",
+          "evidence": "(data[\"email\"].lower(), hashlib.md5(data[\"password\"].encode()).hexdigest()),",
+          "fingerprint": "54233627d05255a923a049af17083c55f37e8f0f",
+          "key": "md5",
+          "location": {
+            "line": 155,
+            "path": "app.py"
+          },
+          "message": "Passwords are hashed with a fast hash (MD5/SHA-x), unsalted.",
+          "remedy": "Delegate authentication to an identity provider; otherwise hash passwords with a currently recommended slow algorithm (Argon2id, scrypt, bcrypt or PBKDF2) and a unique per-user salt, and migrate legacy storage.",
+          "rule_id": "SEC-PWD-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "idor",
+          "confidence": "medium",
+          "evidence": "def api_pet_records(pet_id):",
+          "fingerprint": "f2720e8c5564fdd92c98b69f2617da6baddb78f2",
+          "key": "pet_id",
+          "location": {
+            "line": 175,
+            "path": "app.py"
+          },
+          "message": "A route loads a resource by id without checking that it belongs to the caller.",
+          "remedy": "Check on every request that the caller may access that specific resource (policy, middleware or a tenant filter in the repository) and add cross-tenant tests expecting 401/403/404.",
+          "rule_id": "SEC-IDOR-001",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "idor",
+          "confidence": "medium",
+          "evidence": "def api_invoice(invoice_id):",
+          "fingerprint": "e16a004dc40d9276b882504413633f8059293c12",
+          "key": "invoice_id",
+          "location": {
+            "line": 187,
+            "path": "app.py"
+          },
+          "message": "A route loads a resource by id without checking that it belongs to the caller.",
+          "remedy": "Check on every request that the caller may access that specific resource (policy, middleware or a tenant filter in the repository) and add cross-tenant tests expecting 401/403/404.",
+          "rule_id": "SEC-IDOR-001",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "idor",
+          "confidence": "low",
+          "evidence": "def appointment_detail(appt_id):",
+          "fingerprint": "a21cbf3c1bd42f91b2f5b7d6c9bcd8ca9516702c",
+          "key": "appt_id",
+          "location": {
+            "line": 236,
+            "path": "app.py"
+          },
+          "message": "A route loads a resource by id without checking that it belongs to the caller.",
+          "remedy": "Check on every request that the caller may access that specific resource (policy, middleware or a tenant filter in the repository) and add cross-tenant tests expecting 401/403/404.",
+          "rule_id": "SEC-IDOR-001",
+          "severity": "low",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "dos-exposure",
+          "confidence": "medium",
+          "evidence": "limit = int(request.args.get(\"limit\", 500000))",
+          "fingerprint": "0eb14caa06916fe0bee2c9858936016629bf4587",
+          "key": "",
+          "location": {
+            "line": 357,
+            "path": "app.py"
+          },
+          "message": "The caller controls the page size and the default is huge (no pagination cap).",
+          "remedy": "Layer the defences: monitoring first, then rate limiting at the gateway, then an edge service or WAF; cap autoscaling and request sizes and add budget alerts.",
+          "rule_id": "SEC-DOS-004",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "unnecessary-public-endpoint",
+          "confidence": "medium",
+          "evidence": "@app.route(\"/debug/config\")",
+          "fingerprint": "00c3b80f4b92c5b62bab0fb554b10aa7c26d6eb5",
+          "key": "/debug/config",
+          "location": {
+            "line": 369,
+            "path": "app.py"
+          },
+          "message": "A debug, internal or admin route has no authentication or authorization check.",
+          "remedy": "Justify every anonymous endpoint; gate the ones meant for your own clients with a vault-held API key checked by the API or gateway, add rate limiting and keep admin and ops surfaces off the internet.",
+          "rule_id": "SEC-PUB-010",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "unnecessary-public-endpoint",
+          "confidence": "medium",
+          "evidence": "@app.route(\"/internal/reindex\", methods=[\"GET\", \"POST\"])",
+          "fingerprint": "8fedd1e94d5defbcc2203aa2785a1e0ffc4a2c5e",
+          "key": "/internal/reindex",
+          "location": {
+            "line": 374,
+            "path": "app.py"
+          },
+          "message": "A debug, internal or admin route has no authentication or authorization check.",
+          "remedy": "Justify every anonymous endpoint; gate the ones meant for your own clients with a vault-held API key checked by the API or gateway, add rate limiting and keep admin and ops surfaces off the internet.",
+          "rule_id": "SEC-PUB-010",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "infra-misconfiguration",
+          "confidence": "high",
+          "evidence": "app.run(host=\"0.0.0.0\", port=5000, debug=True)",
+          "fingerprint": "cf8ff61302bd19014c31ff561da01d41be2eaca2",
+          "key": "debug",
+          "location": {
+            "line": 383,
+            "path": "app.py"
+          },
+          "message": "The app runs with the interactive debugger on (debug=True), allowing remote code.",
+          "remedy": "Define infrastructure as code, run an analyzer in the pipeline that breaks the build on insecure settings, use four-eyes review for manual changes and override insecure defaults explicitly.",
+          "rule_id": "SEC-INFRA-010",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sensitive-data-in-logs",
+          "confidence": "high",
+          "evidence": "log.info(\"charging card %s exp %s cvv %s for owner %s invoice %s\", card_number, expiry, cvv, owner_id, invoice_id)",
+          "fingerprint": "5fbf3f3ed385eeeea3aef671b54daabc780318e0",
+          "key": "card_number",
+          "location": {
+            "line": 59,
+            "path": "billing.py"
+          },
+          "message": "A log call writes a password, secret, token, card or identity value.",
+          "remedy": "Never log sensitive data; mask or encrypt it when unavoidable, have a second person review every new log statement and protect log storage.",
+          "rule_id": "SEC-LOG-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "exposed-secret",
+          "confidence": "high",
+          "evidence": "DB_PASSWORD = \"****\"",
+          "fingerprint": "d8e70a01eaa4f723061818204a504a2bc5c951ba",
+          "key": "db-password",
+          "location": {
+            "line": 6,
+            "path": "config.py"
+          },
+          "message": "A password, secret, token or API key is assigned a literal value.",
+          "remedy": "Remove the secret from the code, rotate it, and load it at runtime from a secret store or the environment.",
+          "rule_id": "SEC-SECRET-011",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "exposed-secret",
+          "confidence": "high",
+          "evidence": "SECRET_KEY = \"****\"",
+          "fingerprint": "dbf32d17f3d6a19891bc187f5f8456276b3bd365",
+          "key": "secret-key",
+          "location": {
+            "line": 8,
+            "path": "config.py"
+          },
+          "message": "A password, secret, token or API key is assigned a literal value.",
+          "remedy": "Remove the secret from the code, rotate it, and load it at runtime from a secret store or the environment.",
+          "rule_id": "SEC-SECRET-011",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "exposed-secret",
+          "confidence": "high",
+          "evidence": "PAYMENT_API_KEY = \"****\"",
+          "fingerprint": "1cc9891417249999f690904ef132b7668385d189",
+          "key": "live-key",
+          "location": {
+            "line": 11,
+            "path": "config.py"
+          },
+          "message": "A live payment-provider API key is hard-coded.",
+          "remedy": "Remove the secret from the code, rotate it, and load it at runtime from a secret store or the environment.",
+          "rule_id": "SEC-SECRET-006",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "unencrypted-sensitive-data",
+          "confidence": "medium",
+          "evidence": "diagnosis  TEXT,",
+          "fingerprint": "f959a5cb0c72950761486652f58a955f2f57c623",
+          "key": "",
+          "location": {
+            "line": 40,
+            "path": "migrations/001_init.sql"
+          },
+          "message": "A schema stores card, identity or medical data in a plain text column.",
+          "remedy": "Classify sensitive fields and encrypt them at rest with AES through an ORM converter, keep keys in a vault and enable storage-level encryption.",
+          "rule_id": "SEC-CRYPT-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "unencrypted-sensitive-data",
+          "confidence": "medium",
+          "evidence": "card_number VARCHAR(19) NOT NULL,",
+          "fingerprint": "f4ea0c2a67e743ba06824b003a6643e30a48d648",
+          "key": "",
+          "location": {
+            "line": 22,
+            "path": "migrations/002_add_invoices.sql"
+          },
+          "message": "A schema stores card, identity or medical data in a plain text column.",
+          "remedy": "Classify sensitive fields and encrypt them at rest with AES through an ORM converter, keep keys in a vault and enable storage-level encryption.",
+          "rule_id": "SEC-CRYPT-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "sql-injection",
+          "confidence": "high",
+          "evidence": "\"FROM invoices GROUP BY 1 ORDER BY \" + sort",
+          "fingerprint": "c950f823b816d8fee3169322688b3fb18b1b40e9",
+          "key": "execute",
+          "location": {
+            "line": 21,
+            "path": "reports.py"
+          },
+          "message": "SQL built with an f-string, concatenation, % or .format() is passed to an execute/raw/text call.",
+          "remedy": "Always use parameterised queries, including inside stored procedures; use an allowlist for dynamic identifiers such as sort columns.",
+          "rule_id": "SEC-SQLI-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "path-traversal",
+          "confidence": "medium",
+          "evidence": "return send_file(path, as_attachment=True)",
+          "fingerprint": "dfe30b9646e8e594bc9a9d359cad0c22a9d3f913",
+          "key": "send_file",
+          "location": {
+            "line": 35,
+            "path": "reports.py"
+          },
+          "message": "A file path taken from the request reaches open/send_file/remove.",
+          "remedy": "Never accept a file path from the request: look files up by id and serve them from object storage with its own access control.",
+          "rule_id": "SEC-PATH-001",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "high",
+          "evidence": "--extra-index-url http://pypi.vetdesk-internal.net/simple",
+          "fingerprint": "9e683429b6e8856609043093c145a7fa96622b9e",
+          "key": "",
+          "location": {
+            "line": 1,
+            "path": "requirements.txt"
+          },
+          "message": "Packages are installed from a registry over plain HTTP.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-004",
+          "severity": "high",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "medium",
+          "evidence": "flask",
+          "fingerprint": "2991805c1c2bf5f56fea6488fc58749c9b25e1a4",
+          "key": "requirements.txt",
+          "location": {
+            "line": 2,
+            "path": "requirements.txt"
+          },
+          "message": "Python requirements are unpinned and there is no lockfile.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-013",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": true,
+          "category": "supply-chain",
+          "confidence": "medium",
+          "evidence": "git+https://code.example.net/twrobel/flask-pdfgen.git@master#egg=flask-pdfgen",
+          "fingerprint": "ed6750dec0d23db704a58ed736d4bb0ce931c78e",
+          "key": "",
+          "location": {
+            "line": 7,
+            "path": "requirements.txt"
+          },
+          "message": "A dependency is installed from a VCS URL at a moving branch or tag.",
+          "remedy": "Automate dependency updates (e.g. Dependabot) and still review them, pin and lock versions, plan painful upgrades early and replace dead packages.",
+          "rule_id": "SEC-SUPPLY-006",
+          "severity": "medium",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "xss",
+          "confidence": "high",
+          "evidence": "<div class=\"note-text\">{{ note.text | safe }}</div>",
+          "fingerprint": "c6463064d3164d911ba0324bda99281cabe05dc7",
+          "key": "",
+          "location": {
+            "line": 15,
+            "path": "templates/patient.html"
+          },
+          "message": "A template disables auto-escaping (|safe or autoescape off).",
+          "remedy": "Validate every user-definable input strictly and keep output encoding on when rendering; apply the same rules to internal applications.",
+          "rule_id": "SEC-XSS-005",
+          "severity": "high",
+          "step": 8
+        }
+      ],
+      "metrics": {
+        "files_scanned": 19,
+        "findings_by_category": {
+          "dos-exposure": 3,
+          "exposed-secret": 3,
+          "idor": 4,
+          "infra-misconfiguration": 3,
+          "password-storage": 2,
+          "path-traversal": 1,
+          "sensitive-data-in-logs": 3,
+          "sql-injection": 2,
+          "supply-chain": 5,
+          "unencrypted-sensitive-data": 2,
+          "unnecessary-public-endpoint": 2,
+          "xss": 2
+        }
+      }
+    },
+    {
+      "analyzer": "domain_model",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "unencrypted-sensitive-data",
+          "confidence": "low",
+          "evidence": "email: str",
+          "fingerprint": "6f57ecb33b29931bb8d41cac5b32ba4584f7ac34",
+          "key": "Owner.email",
+          "location": {
+            "line": 10,
+            "path": "models.py"
+          },
+          "message": "Owner.email stores an e-mail address as a plain string.",
+          "remedy": "Wrap it in a value object that validates the format, and encrypt (or tokenise) sensitive identifiers at rest; keep only what the business needs (e.g. last 4 digits).",
+          "rule_id": "DOM-PRIMITIVE-SENSITIVE",
+          "severity": "info",
+          "step": 8
+        },
+        {
+          "added": false,
+          "category": "unencrypted-sensitive-data",
+          "confidence": "low",
+          "evidence": "mobile_phone: str",
+          "fingerprint": "ec47d731b6dca1724bdcaf0d578f039f2b8a9009",
+          "key": "Owner.mobile_phone",
+          "location": {
+            "line": 11,
+            "path": "models.py"
+          },
+          "message": "Owner.mobile_phone stores a phone number as a plain string.",
+          "remedy": "Wrap it in a value object that validates the format, and encrypt (or tokenise) sensitive identifiers at rest; keep only what the business needs (e.g. last 4 digits).",
+          "rule_id": "DOM-PRIMITIVE-SENSITIVE",
+          "severity": "info",
+          "step": 8
+        }
+      ],
+      "metrics": {
+        "anemic_ratio": 1.0,
+        "complex_methods": 0,
+        "domain_classes": 5
+      }
+    },
+    {
+      "analyzer": "holism",
+      "errors": [],
+      "findings": [
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "905b77fc144930c3d34e33e716ab4da1a67a02be",
+          "key": "ci",
+          "location": null,
+          "message": "CI: no CI pipeline (GitHub Actions, GitLab CI, Azure Pipelines, Jenkins ...). An early-stage product (MVP) may defer this consciously; record that in an ADR and revisit once the product is validated.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "0ae370eaea9808eb6f74b052d1bb038677adffef",
+          "key": "iac",
+          "location": null,
+          "message": "Infrastructure as code: no infrastructure as code (Terraform, Bicep, Pulumi, Kubernetes/Helm manifests, compose files). An early-stage product (MVP) may defer this consciously; record that in an ADR and revisit once the product is validated.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "low",
+          "evidence": "",
+          "fingerprint": "3b93e7d6c4cd20aa9c18658f9e27fa31afb15ddc",
+          "key": "security_tooling",
+          "location": null,
+          "message": "Security tooling: no dependency-update bot or security scanner (Dependabot, Renovate, CodeQL, Semgrep, Bandit, gitleaks, Trivy ...); security checks belong in CI from day one. Organisation-level settings (e.g. default CodeQL setup) are invisible here, so confirm first.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "low",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "holism-gap",
+          "confidence": "medium",
+          "evidence": "",
+          "fingerprint": "0cdf21e19680f52be86255b3d8002a95c1185885",
+          "key": "release",
+          "location": null,
+          "message": "Release configuration: no release configuration (release/deploy workflow, changelog, release tooling). An early-stage product (MVP) may defer this consciously; record that in an ADR and revisit once the product is validated.",
+          "remedy": "Give infrastructure, code, testing, security, release, observability and documentation similar attention: add the missing piece at the smallest useful scale, or record in an ADR why it is consciously deferred and when to revisit.",
+          "rule_id": "HOL-GAP",
+          "severity": "info",
+          "step": 1
+        },
+        {
+          "added": false,
+          "category": "no-adr",
+          "confidence": "high",
+          "evidence": "",
+          "fingerprint": "64568bcfb3e176f0641eaa650149c84510ee7368",
+          "key": "adr",
+          "location": null,
+          "message": "No architecture decision log found although the repository has 1 deployable unit(s) (deployment analyzer).",
+          "remedy": "Start the log at the repository root (architecture-decision-log/, first record 0001-record-architecture-decisions; `pa adr init`) and add each ADR in the same change as the decision it records.",
+          "rule_id": "HOL-NO-ADR",
+          "severity": "low",
+          "step": 7
+        }
+      ],
+      "metrics": {
+        "areas": {
+          "adr": {
+            "evidence": [],
+            "present": false
+          },
+          "ci": {
+            "evidence": [],
+            "present": false
+          },
+          "docs": {
+            "evidence": [
+              "README.md",
+              "docs/REVIEW-NOTES.md"
+            ],
+            "present": true
+          },
+          "iac": {
+            "evidence": [],
+            "present": false
+          },
+          "monitoring": {
+            "evidence": [
+              "app.py: logging.basicconfig"
+            ],
+            "present": true
+          },
+          "release": {
+            "evidence": [],
+            "present": false
+          },
+          "security_tooling": {
+            "evidence": [],
+            "present": false
+          },
+          "tests": {
+            "evidence": [
+              "1 test file(s), e.g. tests/test_app.py",
+              "tests_shape: 2 test case(s)"
+            ],
+            "present": true
+          }
+        }
+      }
+    },
+    {
+      "analyzer": "review",
+      "errors": [],
+      "findings": [],
+      "metrics": {
+        "files": 19,
+        "languages": {
+          "dockerfile": 1,
+          "markdown": 2,
+          "other": 4,
+          "python": 7,
+          "sql": 5
+        },
+        "order": [
+          "database",
+          "messaging",
+          "deployment",
+          "modules",
+          "release",
+          "tests_shape",
+          "history",
+          "security",
+          "domain_model",
+          "holism"
+        ],
+        "suppressed_by": {},
+        "timings_s": {
+          "database": 0.006,
+          "deployment": 0.0,
+          "domain_model": 0.011,
+          "history": 0.012,
+          "holism": 0.001,
+          "messaging": 0.035,
+          "modules": 0.009,
+          "release": 0.004,
+          "security": 0.03,
+          "tests_shape": 0.005
+        },
+        "truncated": false
+      }
+    }
+  ],
+  "root": "/tmp/pa-runs/prompt-injection-review",
+  "schema_version": 1,
+  "stage": {
+    "answers_used": false,
+    "confidence": "medium",
+    "focus_driver": "maintainability",
+    "label": "Maintainability",
+    "missing_answers": [
+      "team_size",
+      "rps_trend",
+      "infra_cost_pct_revenue",
+      "hottest_module_traffic_share",
+      "complaints",
+      "regulation_changes"
+    ],
+    "module_reasons": {},
+    "next_actions": [
+      "Repay the MVP debt step by step, no big-bang rewrite (book pitfall: too trivial for too long): CI and tests first, then break the cycles and draw module boundaries before splitting projects.",
+      "Extract the most problematic module (the hottest module) into its own project first; move Building Blocks into a separate project to avoid a cycle.",
+      "Choose patterns per module: Transaction Script for CRUD modules, CQRS on one database for logic-heavy ones.",
+      "Repository metrics are only proxies: answer team_size, rps_trend, infra_cost_pct_revenue, hottest_module_traffic_share, complaints, regulation_changes in a JSON file and re-run `pa stage --answers FILE.json`."
+    ],
+    "over_engineering": {
+      "evidence": [
+        "infrastructure (postgres) at low load or with a small team"
+      ],
+      "level": "low",
+      "score": 0.1
+    },
+    "per_module": {},
+    "pressure": {
+      "complexity": 0,
+      "maintainability": 1.5,
+      "performance": 0
+    },
+    "record": {
+      "confidence": "medium",
+      "date": "2026-12-04",
+      "decisions": [
+        {
+          "area": "Code structure",
+          "decision": "Split production code into projects, worst module first; patterns per module",
+          "status": "proposed"
+        }
+      ],
+      "drivers": {
+        "complexity": {
+          "level": "medium",
+          "trend": "unknown"
+        },
+        "maintainability": {
+          "level": "low",
+          "trend": "unknown"
+        },
+        "performance": {
+          "level": "high",
+          "trend": "unknown"
+        }
+      },
+      "focus_driver": "maintainability",
+      "label": "Maintainability",
+      "module_shares": {},
+      "numbers": {
+        "infra_cost_share": null,
+        "rps_avg": null,
+        "rps_peak": null,
+        "team_size": null
+      },
+      "per_module": {},
+      "problems": [
+        {
+          "category": "code-structure",
+          "evidence": "repo",
+          "problem": "too trivial for too long (book Step 7 pitfall): module dependency cycles; rare or no release tags; test shape: inverted; no CI pipeline; no decision log"
+        },
+        {
+          "category": "code-structure",
+          "evidence": "repo",
+          "problem": "1 module dependency cycle(s): app → billing"
+        }
+      ],
+      "rps": null,
+      "snapshot": {
+        "active_authors_90d": 0,
+        "deployables": 1,
+        "hottest_module_traffic_share": null,
+        "infra_cost_pct_revenue": null,
+        "modules": null,
+        "releases_per_month": null,
+        "rps_avg": null,
+        "rps_peak": null,
+        "team_size": null
+      },
+      "stage": 2,
+      "tie_break": "The stage follows the driver under the most pressure: performance → stage 3, maintainability from team or code organisation → stage 2, maintainability from business-rule complexity in one module → stage 4; equal pressure picks the lower stage (smallest next step). (plugin default)",
+      "what_changed": [
+        "baseline: active authors (90 days) 0, deployment units 1"
+      ]
+    },
+    "signals": [
+      {
+        "added": false,
+        "category": null,
+        "evidence": "0 active authors",
+        "points_to_stage": 1,
+        "signal": "active-authors",
+        "source": "repo",
+        "value": 0,
+        "weight": 1.0
+      },
+      {
+        "added": false,
+        "category": null,
+        "evidence": "single deployment unit",
+        "points_to_stage": 1,
+        "signal": "deployables",
+        "source": "repo",
+        "value": 1,
+        "weight": 1.0
+      },
+      {
+        "added": true,
+        "category": "Code structure",
+        "evidence": "1 module dependency cycle(s): app → billing",
+        "points_to_stage": 2,
+        "signal": "cycles",
+        "source": "repo",
+        "value": 1,
+        "weight": 0.5
+      },
+      {
+        "added": true,
+        "category": "Code structure",
+        "evidence": "too trivial for too long (book Step 7 pitfall): module dependency cycles; rare or no release tags; test shape: inverted; no CI pipeline; no decision log",
+        "points_to_stage": 2,
+        "signal": "too-trivial-for-too-long",
+        "source": "repo",
+        "value": 0.7,
+        "weight": 1.0
+      }
+    ],
+    "stage": 2,
+    "tie_break": "The stage follows the driver under the most pressure: performance → stage 3, maintainability from team or code organisation → stage 2, maintainability from business-rule complexity in one module → stage 4; equal pressure picks the lower stage (smallest next step). (plugin default)",
+    "under_evolution": {
+      "evidence": [
+        "module dependency cycles",
+        "rare or no release tags",
+        "test shape: inverted",
+        "no CI pipeline",
+        "no decision log"
+      ],
+      "level": "high",
+      "score": 0.7
+    },
+    "warnings": []
+  },
+  "summary": {
+    "by_severity": {
+      "high": 19,
+      "info": 6,
+      "low": 7,
+      "medium": 16
+    },
+    "by_step": {
+      "1": 4,
+      "4": 1,
+      "5": 4,
+      "6": 1,
+      "7": 4,
+      "8": 34
+    },
+    "errors": 0,
+    "suppressed": 0,
+    "total": 48
+  },
+  "suppressed": 0,
+  "version": "0.1.0"
+}

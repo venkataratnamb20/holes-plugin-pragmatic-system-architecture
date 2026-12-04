@@ -110,7 +110,10 @@ def _sig(  # noqa: PLR0913 - compact table rows
     subtype: str = "",
     flags: int = re.MULTILINE,
 ) -> Signal:
-    """Build a :class:`Signal` row.
+    r"""Build a :class:`Signal` row.
+
+    Patterns compile MULTILINE, so line-start space must be ``^[ \t]*``: ``^\s*`` spans
+    newlines and is quadratic on runs of blank lines (ReDoS on a blank-ish file).
 
     Args:
         name: Evidence name.
@@ -132,7 +135,7 @@ def _sig(  # noqa: PLR0913 - compact table rows
 CONTENT_SIGNALS: tuple[Signal, ...] = (
     # E2E: a real browser, device or deployed environment.
     _sig("browser driver", E2E, 3,
-         r"^\s*(?:from|import)\s+(?:playwright|selenium|splinter|pytest_playwright)\b",
+         r"^[ \t]*(?:from|import)[ \t]+(?:playwright|selenium|splinter|pytest_playwright)\b",
          "python"),
     _sig("browser driver", E2E, 3,
          r"""['"](?:@playwright/test|playwright|cypress|puppeteer(?:-core)?|webdriverio"""
@@ -158,7 +161,7 @@ CONTENT_SIGNALS: tuple[Signal, ...] = (
     _sig("django database", INTEGRATION, 2,
          r"pytest\.mark\.django_db|\bdjango\.test\b|\bTransactionTestCase\b", "python"),
     _sig("database or broker driver", INTEGRATION, 1,
-         r"^\s*(?:from|import)\s+(?:psycopg2?|asyncpg|pymongo|motor|redis|pika|aio_pika"
+         r"^[ \t]*(?:from|import)[ \t]+(?:psycopg2?|asyncpg|pymongo|motor|redis|pika|aio_pika"
          r"|aiokafka|kafka|sqlalchemy|sqlmodel|sqlite3|elasticsearch|boto3)\b",
          "python"),
     _sig("application test client", INTEGRATION, 2,
@@ -203,14 +206,14 @@ BUCKET_SIGNALS: tuple[Signal, ...] = (
     # Book Step 7: architecture tests guard module boundaries; not part of the shape.
     _sig("architecture rules", ARCHITECTURE, 1,
          r"\bcom\.tngtech\.archunit\b|\bArchUnitNET\b|\bNetArchTest\b|\bpytest_archon\b"
-         r"|^\s*from\s+archon\b|['\"](?:tsarch|ts-arch|arch-unit-ts|archunit)['\"]"
+         r"|^[ \t]*from[ \t]+archon\b|['\"](?:tsarch|ts-arch|arch-unit-ts|archunit)['\"]"
          r"|\bimportlinter\b"),
-    _sig("load test", PERFORMANCE, 1, r"^\s*(?:from|import)\s+locust\b", "python"),
+    _sig("load test", PERFORMANCE, 1, r"^[ \t]*(?:from|import)[ \t]+locust\b", "python"),
     _sig("load test", PERFORMANCE, 1, r"""['"]k6(?:/[\w-]{1,40})?['"]""", "js"),
     _sig("load test", PERFORMANCE, 1, r"\bio\.gatling\b|\bextends\s+Simulation\b", "java scala"),
     _sig("load test", PERFORMANCE, 1, r"\bNBomber\b", "csharp"),
     _sig("consumer-driven contract", CONTRACT, 1,
-         r"\bau\.com\.dius\.pact\b|@pact-foundation/|\bPactNet\b|^\s*(?:from|import)\s+pact\b"
+         r"\bau\.com\.dius\.pact\b|@pact-foundation/|\bPactNet\b|^[ \t]*(?:from|import)[ \t]+pact\b"
          r"|\bpact_python\b|org\.springframework\.cloud\.contract|\bPactV[34]\b"
          r"|\bPactBuilder\b"),
 )  # fmt: skip
@@ -360,7 +363,8 @@ FAKE_TECHS: tuple[FakeTech, ...] = (
     _fake("mongodb-memory-server", r"mongodb-memory-server|\bMongoMemoryServer\b", "js",
           severity=Severity.LOW),
     _fake("fake Redis", r"""\bfakeredis\b|['"](?:redis-mock|ioredis-mock)['"]""", "python js"),
-    _fake("moto AWS mock", r"^\s*(?:from|import)\s+moto\b|@mock_(?:aws|s3|sqs|sns|dynamodb\w*)\b",
+    _fake("moto AWS mock",
+          r"^[ \t]*(?:from|import)[ \t]+moto\b|@mock_(?:aws|s3|sqs|sns|dynamodb\w*)\b",
           "python"),
     _fake("pg-mem", r"""['"]pg-mem['"]""", "js"),
 )  # fmt: skip
@@ -420,7 +424,7 @@ def _flaky(kind: str, regex: str, families: str) -> FlakyMarker:
 
 
 FLAKY_MARKERS: tuple[FlakyMarker, ...] = (
-    _flaky("retry", r"@pytest\.mark\.flaky\b|^\s*@flaky\b", "python"),
+    _flaky("retry", r"@pytest\.mark\.flaky\b|^[ \t]*@flaky\b", "python"),
     _flaky("retry", r"\bjest\.retryTimes\s*\(|\bthis\.retries\s*\(|\bretries\s*:\s*[1-9]", "js"),
     _flaky("retry", r"@RetryingTest\b|@RepeatedIfExceptionsTest\b", "java"),
     _flaky("retry", r"\[\s*(?:Retry\s*\(|RetryFact\b|RetryTheory\b|Flaky\b)", "csharp"),

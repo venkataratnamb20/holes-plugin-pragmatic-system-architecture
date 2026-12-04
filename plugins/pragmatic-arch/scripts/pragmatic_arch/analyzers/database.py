@@ -1256,6 +1256,9 @@ class ComposeService:
 
 
 _BUILD_INLINE = re.compile(r"\bbuild:\s*(?P<v>.*)$")
+# ReDoS: ``[ \t]`` keeps the match on one line; ``^\s*`` is quadratic on blank-line runs (and
+# ``build:\s*`` used to capture the next line, mistaking ``dockerfile: X`` for a directory).
+_BUILD_LINE = re.compile(r"^[ \t]*build:[ \t]*(?P<v>.*)$", re.MULTILINE)
 _CONTEXT = re.compile(r"\bcontext:\s*[\"']?(?P<v>[^,\s}\"']+)")
 _DOCKERFILE = re.compile(r"\bdockerfile:\s*[\"']?(?P<v>[^,\s}\"']+)")
 
@@ -1292,9 +1295,7 @@ def _build_root(block: str, base: str) -> str | None:
     Returns:
         The build directory, or ``None`` for image-only services.
     """
-    build = _BUILD_INLINE.search(block.split("\n", 1)[0]) or re.search(
-        r"^\s*build:\s*(?P<v>.*)$", block, re.MULTILINE
-    )
+    build = _BUILD_INLINE.search(block.split("\n", 1)[0]) or _BUILD_LINE.search(block)
     if build is None:
         return None
     dockerfile = _DOCKERFILE.search(block)
@@ -1363,13 +1364,14 @@ class Workload:
 
 
 _K8S_KIND = re.compile(
-    r"^kind:\s*(?P<k>Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout|DeploymentConfig)\s*$",
+    r"^kind:[ \t]*(?P<k>Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout|DeploymentConfig)"
+    r"[ \t\r]*$",
     re.MULTILINE,
 )
 _K8S_NAME = re.compile(
-    r"^metadata:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*[\"']?(?P<n>[\w.-]+)", re.MULTILINE
+    r"^metadata:[ \t]*\r?\n(?:[ \t]+.*\n)*?[ \t]+name:[ \t]*[\"']?(?P<n>[\w.-]+)", re.MULTILINE
 )
-_DOC_SPLIT = re.compile(r"^---\s*$", re.MULTILINE)
+_DOC_SPLIT = re.compile(r"^---[ \t\r]*$", re.MULTILINE)
 
 
 def k8s_workloads(text: str) -> tuple[Workload, ...]:
@@ -1497,11 +1499,11 @@ def _add(units: dict[str, Deployable], unit: Deployable) -> None:
 
 
 _INFRA_IMAGE = re.compile(
-    r"^\s*FROM\s+(?:--\S+\s+)*\S*?(?:postgres|mysql|mariadb|mssql|sqlserver|mongo|redis"
+    r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*\S*?(?:postgres|mysql|mariadb|mssql|sqlserver|mongo|redis"
     r"|rabbitmq|kafka|elasticsearch|nats|localstack|azure-sql-edge)\S*",
     re.IGNORECASE | re.MULTILINE,
 )
-_FROM = re.compile(r"^\s*FROM\s", re.IGNORECASE | re.MULTILINE)
+_FROM = re.compile(r"^[ \t]*FROM[ \t]", re.IGNORECASE | re.MULTILINE)
 _HELPER_UNIT = re.compile(r"(?i)migrat|seed|flyway|liquibase|dbup|db-?init")
 
 

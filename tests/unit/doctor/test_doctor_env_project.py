@@ -303,7 +303,11 @@ def test_given_config_problems_when_checked_then_fail_or_warn(
     root.mkdir()
     (root / ".pragmatic-arch.json").write_text("{nope")
     bad = _project(root, probes)
-    assert bad["project.config"].status == FAIL
+    # An unreadable project config is a project problem, not a broken plugin: WARN.
+    assert bad["project.config"].status == WARN
+    assert ".pragmatic-arch.json" in bad["project.config"].message
+    assert "defaults" in bad["project.config"].message
+    assert bad["project.config"].fix == "Fix the file named in the message."
     assert bad["project.opt-in"].status == PASS
     (root / ".pragmatic-arch.json").write_text('{"surprise": 1, "disabled_rules": ["SEC-X"]}')
     policy = tmp_path / "policy.json"
@@ -314,6 +318,28 @@ def test_given_config_problems_when_checked_then_fail_or_warn(
     (root / ".pragmatic-arch.json").write_text("{}")
     governed = _project(root, probes, {"PRAGMATIC_ARCH_POLICY": str(policy)})
     assert governed["project.config"].message == f"valid; policy {policy} applied"
+
+
+@pytest.mark.parametrize("glob", ["**", "*", "**/*", "[!.]*", "./**"])
+def test_given_catch_all_ignore_glob_when_checked_then_warn(
+    probes: Probes, tmp_path: Path, glob: str
+) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / ".pragmatic-arch.json").write_text(json.dumps({"ignore_paths": ["vendor/**", glob]}))
+    check = _project(root, probes)["project.config"]
+    assert check.status == WARN
+    assert "catch-all" in check.message
+    shown = glob.removeprefix("./")  # the config normalises ./ prefixes
+    assert check.details == (f"ignore_paths: {shown!r} matches every file",)
+    assert "Narrow or remove" in check.fix
+
+
+def test_given_narrow_ignore_globs_when_checked_then_pass(probes: Probes, tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / ".pragmatic-arch.json").write_text('{"ignore_paths": ["vendor/**", "*.min.js"]}')
+    assert _project(root, probes)["project.config"].status == PASS
 
 
 @pytest.mark.parametrize(

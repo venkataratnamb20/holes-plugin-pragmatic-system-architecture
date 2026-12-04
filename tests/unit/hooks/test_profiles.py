@@ -275,3 +275,25 @@ def test_is_adr_path(make_repo: MakeRepo) -> None:
 def test_is_adr_path_with_a_decision_log_outside_the_project(tmp_path: Path) -> None:
     cfg = Config(adr_dir="/elsewhere/shared-log")
     assert not pr.is_adr_path(tmp_path, cfg, "x/0001-a.md")
+
+
+def test_adr_files_ignore_logs_symlinked_out_of_the_project(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "0001-planted.md").write_text("# x\n", encoding="utf-8")
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "architecture-decision-log").symlink_to(outside)
+    assert pr.adr_files(root, Config()) == ()
+
+
+def test_adr_file_pattern_is_shared_with_the_linter_and_ascii_only() -> None:
+    from pragmatic_arch.adr import adl
+
+    assert adl.RECORD_NUMBER == "[0-9]{4,15}"
+    assert pr.ADR_FILE.pattern == adl.STRICT_FILENAME_PATTERN
+    assert pr.ADR_FILE.match("123456789012345-x.md")
+    assert not pr.ADR_FILE.match("1234567890123456-x.md")
+    assert not pr.ADR_FILE.match("\u0661\u0662\u0663\u0664-x.md")
+    assert not pr.ADR_FILE.match("0001-\u212a.md")
+    assert pr.ADR_FILE.match("0001-Use-X.MD")

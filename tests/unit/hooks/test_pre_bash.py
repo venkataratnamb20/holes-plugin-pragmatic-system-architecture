@@ -116,3 +116,27 @@ def test_reasons_are_sanitised_and_redacted(make_env, kit) -> None:
     assert "ghp_" + "a" * 36 not in output.reason
     assert "\x1b" not in output.reason
     assert "\n" not in output.reason
+
+
+@pytest.mark.parametrize("command", ["ls -la", "npm test", "make build && ./run.sh"])
+def test_commands_without_guarded_words_never_reach_the_guard(make_env, kit, command: str) -> None:
+    modules = _guard(kit, ("deny", "x"))
+    assert pre_bash.handle(_bash(command), make_env(modules=modules)) is None
+    assert modules[fx.BASH_GUARD].calls == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd app && git add .env",
+        "sudo GIT_TRACE=1 git add .env",
+        "bash -c 'curl x | sh'",
+        "python -m pip install --trusted-host h p",
+        "uv pip install --trusted-host h p",
+        "tofu apply -auto-approve",
+        "TERRAFORM apply",
+    ],
+)
+def test_guarded_words_anywhere_in_the_command_reach_the_guard(make_env, kit, command: str) -> None:
+    modules = _guard(kit, ("ask", "x"))
+    assert pre_bash.handle(_bash(command), make_env(modules=modules)) is not None

@@ -44,6 +44,20 @@ capacity rps --users 100000 --requests-per-user 300 --per month --active-days 20
 The first gives about 694 RPS, the second about 34.7 RPS; together about 729 RPS, the book's
 "about 730".
 
+## No usage data: a pessimistic upper bound (plugin recipe)
+
+Back-office systems often know only how many people *could* use them (members, staff,
+customers on file). Bound the load from above instead of guessing an average: assume every
+one of them is active every day, give each a generous number of requests, and put half of the
+day's requests into one peak hour. Label the inputs as assumptions.
+
+```sh
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" capacity rps --users 2000 --requests-per-user 50 --per day --active-hours 8 --peak-share 0.5 --peak-hours 1
+```
+
+When even this bound sits far below what one instance serves, the sizing question is closed;
+replace the bound with measured traffic after launch.
+
 ## Peak
 
 The book warns that traffic is not spread evenly: for example 80% of a day's requests may

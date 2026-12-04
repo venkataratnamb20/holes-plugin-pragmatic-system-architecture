@@ -155,3 +155,63 @@ def test_locked_rules_cannot_be_disabled(make_repo: MakeRepo) -> None:
     assert suppression_reason(_finding("a.py", 1, rule="SEC-XSS"), snap, cfg, frozenset()) == (
         "disabled"
     )
+
+
+def test_locked_rules_ignore_inline_markers_ignored_paths_and_baselines(
+    make_repo: MakeRepo,
+) -> None:
+    root = make_repo(
+        {
+            "src/a.py": "x\ncursor.execute(q)  # pa-ignore[*]: trust me\n",
+            "legacy/b.py": "x\ncursor.execute(q)  # pa-ignore[SEC-SQLI]\n",
+        }
+    )
+    snap = snapshot(root)
+    cfg = replace(
+        parse_config({"ignore_paths": ["legacy/**"], "disabled_rules": ["SEC-SQLI"]}),
+        locked_rules=frozenset({"SEC-SQL*"}),
+    )
+    inline, ignored = _finding("src/a.py"), _finding("legacy/b.py")
+    baseline = frozenset({inline.fingerprint(), ignored.fingerprint()})
+    assert suppression_reason(inline, snap, cfg, baseline) is None
+    assert suppression_reason(ignored, snap, cfg, baseline) is None
+    unlocked = _finding("src/a.py", rule="SEC-XSS")
+    assert suppression_reason(unlocked, snap, cfg, frozenset()) == "inline"
+
+
+def test_write_baseline_refuses_symlinks_and_writes_shared_files(tmp_path: Path) -> None:
+    import os
+    import stat
+
+    victim = tmp_path / "victim.json"
+    victim.write_text("keep", encoding="utf-8")
+    root = tmp_path / "repo"
+    (root / ".pragmatic-arch").mkdir(parents=True)
+    (root / BASELINE_PATH).symlink_to(victim)
+    with pytest.raises(ConfigError, match="symlink"):
+        write_baseline(root, [_finding()])
+    assert victim.read_text(encoding="utf-8") == "keep"
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / ".pragmatic-arch").symlink_to(tmp_path)
+    with pytest.raises(ConfigError, match="outside the repository"):
+        write_baseline(other, [_finding()])
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    old = os.umask(0o022)
+    try:
+        written = write_baseline(fresh, [_finding()])
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(written.stat().st_mode) == 0o644
+    assert [p.name for p in written.parent.iterdir()] == ["baseline.json"]
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="needs FIFOs")
+def test_load_baseline_never_blocks_on_fifos(tmp_path: Path) -> None:
+    import os
+
+    (tmp_path / ".pragmatic-arch").mkdir()
+    os.mkfifo(tmp_path / BASELINE_PATH)
+    with pytest.raises(ConfigError, match="baseline"):
+        load_baseline(tmp_path)

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from pragmatic_arch.core.textutil import sanitize_line
+from pragmatic_arch.core.textutil import quote_name, sanitize_line
 from pragmatic_arch.hooks import state
 from pragmatic_arch.hooks.io import HookEnv, HookInput, HookOutput, SystemMessage, clip
 from pragmatic_arch.hooks.profiles import Project, adr_files, advisory_project, session_dir
@@ -51,7 +51,7 @@ def summary(changes: tuple[str, ...]) -> str:
     for change in changes:
         kind, _, value = change.partition(":")
         if kind == "infra" and value:
-            name = sanitize_line(value, max_len=_COMPONENT_CHARS)
+            name = quote_name(sanitize_line(value, max_len=_COMPONENT_CHARS))
             infra += [name] if name not in infra else []
         elif kind in {"boundary", "migration"}:
             counts[kind] += 1

@@ -184,3 +184,65 @@ def test_known_drivers(make_repo: MakeRepo) -> None:
 def test_known_drivers_without_a_valid_register(make_repo: MakeRepo) -> None:
     root = make_repo({"docs/architecture/x.md": '```pragmatic-arch drivers\n{"a": 1}\n```\n'})
     assert known_drivers(root, "docs/architecture") is None
+
+
+@pytest.mark.parametrize("override", ["../elsewhere", "/abs/adr", "a/../../b"])
+def test_resolve_dir_rejects_overrides_leaving_the_repository(
+    tmp_path: Path, override: str
+) -> None:
+    with pytest.raises(ConfigError, match="inside the repository"):
+        resolve_dir(tmp_path, Config(), override)
+
+
+def test_resolve_dir_rejects_log_dirs_symlinked_out_of_the_repository(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "decisions").symlink_to(tmp_path)
+    with pytest.raises(ConfigError, match="outside the repository"):
+        resolve_dir(root, Config(adr_dir="decisions"), None)
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX permissions")
+def test_created_records_are_shared_not_private(tmp_path: Path) -> None:
+    import os
+    import stat
+
+    old = os.umask(0o022)
+    try:
+        record = create_file(tmp_path / "adl" / "0001-x.md", "a\n")
+        write_if_changed(tmp_path / "adl" / "README.md", "x\n")
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(record.stat().st_mode) == 0o644
+    assert stat.S_IMODE((tmp_path / "adl" / "README.md").stat().st_mode) == 0o644
+
+
+def test_create_file_never_follows_a_planted_symlink(tmp_path: Path) -> None:
+    (tmp_path / "adl").mkdir()
+    (tmp_path / "adl" / "0001-x.md").symlink_to(tmp_path / "victim.md")
+    with pytest.raises(ConfigError, match="already exists"):
+        create_file(tmp_path / "adl" / "0001-x.md", "evil\n")
+    assert not (tmp_path / "victim.md").exists()
+
+
+def test_write_if_changed_refuses_symlinked_files(tmp_path: Path) -> None:
+    victim = tmp_path / "victim.md"
+    victim.write_text("keep\n", encoding="utf-8")
+    (tmp_path / "README.md").symlink_to(victim)
+    with pytest.raises(ConfigError, match="symlink"):
+        write_if_changed(tmp_path / "README.md", "new\n")
+    assert victim.read_text(encoding="utf-8") == "keep\n"
+
+
+def test_write_if_changed_reports_a_symlink_swapped_in_during_the_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pragmatic_arch.adr import store
+    from pragmatic_arch.core.paths import SymlinkRefusedError
+
+    def swapped(path: Path, text: str, **_: object) -> Path:
+        raise SymlinkRefusedError("README.md is a symlink; refusing to replace it")
+
+    monkeypatch.setattr(store, "atomic_write_text", swapped)
+    with pytest.raises(ConfigError, match="refusing to replace"):
+        write_if_changed(tmp_path / "README.md", "x\n")

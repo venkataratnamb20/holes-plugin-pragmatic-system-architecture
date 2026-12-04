@@ -381,3 +381,110 @@ def test_read_regular_survives_errors_after_open(
 
     monkeypatch.setattr(fs, "os", BrokenOs())
     assert fs._read_regular(str(target)) is None
+
+
+# --------------------------------------------------------------- read_small_file (FIX-A)
+
+
+def test_read_small_file_reads_regular_files_and_in_root_symlinks(tmp_path: Path) -> None:
+    target = tmp_path / "real.json"
+    target.write_bytes(b"{}")
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    assert fs.read_small_file(target, max_bytes=10) == b"{}"
+    assert fs.read_small_file(link, max_bytes=10, root=tmp_path) == b"{}"
+
+
+def test_read_small_file_rejects_missing_with_file_not_found(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        fs.read_small_file(tmp_path / "missing", max_bytes=10)
+    dangling = tmp_path / "dangling"
+    dangling.symlink_to(tmp_path / "nowhere")
+    with pytest.raises(FileNotFoundError):
+        fs.read_small_file(dangling, max_bytes=10, root=tmp_path)
+
+
+def test_read_small_file_rejects_oversized_files(tmp_path: Path) -> None:
+    big = tmp_path / "big"
+    big.write_bytes(b"x" * 11)
+    with pytest.raises(fs.UnsafeFileError, match="larger than 10 bytes"):
+        fs.read_small_file(big, max_bytes=10)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_read_small_file_never_blocks_on_fifos_or_devices(tmp_path: Path) -> None:
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    zero = tmp_path / "zero"
+    zero.symlink_to("/dev/zero")
+    started = time.monotonic()
+    with pytest.raises(fs.UnsafeFileError, match="not a regular file"):
+        fs.read_small_file(fifo, max_bytes=10, root=tmp_path)
+    with pytest.raises(fs.UnsafeFileError, match="not a regular file"):
+        fs.read_small_file(zero, max_bytes=10)
+    with pytest.raises(fs.UnsafeFileError, match="not a regular file"):
+        fs.read_small_file(tmp_path, max_bytes=10)
+    assert time.monotonic() - started < 1
+
+
+def test_read_small_file_rejects_symlinks_escaping_the_root(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.json"
+    outside.write_bytes(b"{}")
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "cfg.json").symlink_to(outside)
+    with pytest.raises(fs.UnsafeFileError, match="outside"):
+        fs.read_small_file(root / "cfg.json", max_bytes=10, root=root)
+    assert fs.read_small_file(root / "cfg.json", max_bytes=10) == b"{}"
+
+
+def test_read_small_file_detects_growth_after_stat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "grows"
+    target.write_bytes(b"x" * 20)
+    real_fstat = os.fstat
+
+    class ShrunkOs:
+        def __getattr__(self, name: str) -> object:
+            return getattr(os, name)
+
+        @staticmethod
+        def fstat(fd: int) -> object:
+            info = real_fstat(fd)
+            return type("S", (), {"st_mode": info.st_mode, "st_size": 1})()
+
+    monkeypatch.setattr(fs, "os", ShrunkOs())
+    with pytest.raises(fs.UnsafeFileError, match="larger than 10 bytes"):
+        fs.read_small_file(target, max_bytes=10)
+
+
+def test_read_small_file_rejects_files_swapped_for_fifos_after_lstat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "a"
+    target.write_bytes(b"x")
+    real_fstat = os.fstat
+
+    class SwappedOs:
+        def __getattr__(self, name: str) -> object:
+            return getattr(os, name)
+
+        @staticmethod
+        def fstat(fd: int) -> object:
+            info = real_fstat(fd)
+            return type("S", (), {"st_mode": 0o010644, "st_size": info.st_size})()
+
+    monkeypatch.setattr(fs, "os", SwappedOs())
+    with pytest.raises(fs.UnsafeFileError, match="not a regular file"):
+        fs.read_small_file(target, max_bytes=10)
+
+
+def test_inside_root_resolves_symlinks(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / "docs").mkdir(parents=True)
+    (root / "out").symlink_to(tmp_path)
+    assert fs.inside_root(root, root / "docs" / "new")
+    assert fs.inside_root(root, root)
+    assert not fs.inside_root(root, root / "out" / "x")
+    assert not fs.inside_root(root, root / ".." / "x")

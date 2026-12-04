@@ -254,3 +254,31 @@ def test_plugin_added_rules_are_labelled() -> None:
     assert "(plugin default)" in findings_markdown([added])
     assert "(plugin default)" in findings_text([added])
     assert "(plugin default)" not in findings_text([_finding()])
+
+
+def test_top_findings_always_include_every_high_security_finding() -> None:
+    from pragmatic_arch.core.render import TOP_FINDINGS, top_findings
+
+    noisy = [_finding(rule="MOD-CYCLE", path=f"src/m{i:02}.py") for i in range(15)]
+    dump = Finding(
+        "SEC-DEBUG-CONFIG",
+        "exposed-secret",
+        Severity.HIGH,
+        "Anonymous /debug/config returns secrets.",
+        "Remove the endpoint.",
+        8,
+        Location("zz/app.py", 9),
+        "@app.get('/debug/config')",
+        confidence="medium",
+    )
+    chosen = top_findings([*noisy, dump])
+    assert dump in chosen
+    assert len(chosen) == TOP_FINDINGS
+    assert chosen[:-1] == tuple(noisy[: TOP_FINDINGS - 1])
+    many = [
+        Finding("SEC-X-Y", "xss", Severity.HIGH, "m", "r", 8, Location(f"s{i:02}.py", 1))
+        for i in range(12)
+    ]
+    assert len(top_findings([*noisy, *many])) == 12
+    md = report_markdown(Report("/r", "t", "v", (AnalyzerResult("a", (*noisy, dump), {}),)))
+    assert "SEC-DEBUG-CONFIG" in md.split("## Top findings", 1)[1].split("##", 1)[0]

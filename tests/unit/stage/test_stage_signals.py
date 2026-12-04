@@ -64,6 +64,40 @@ def test_given_authors_when_signals_then_weight_depends_on_known_team() -> None:
     assert not [i for i in _ids(_inp(Observations(authors=6))) if i[0] == "active-authors"]
 
 
+def test_given_no_recent_authors_when_signals_then_team_unknown_not_small() -> None:
+    # A dormant or legacy repository (no commits in 90 days) says nothing about team size.
+    signals = [s for s in _signals(_inp(Observations(authors=0))) if s.signal == "active-authors"]
+    assert [(s.points_to_stage, s.weight) for s in signals] == [(1, 0.0)]
+    assert "team size unknown" in signals[0].evidence
+    assert "small" not in signals[0].evidence
+    assert signals[0].category is None
+    # A known team size makes the note unnecessary.
+    known = _ids(_inp(Observations(authors=0), Answers(team_size=4)))
+    assert not [i for i in known if i[0] == "active-authors"]
+
+
+def test_given_no_recent_authors_when_scored_then_people_unknown() -> None:
+    dormant = Observations(authors=0, deployables=2, infra=("redis", "kafka"))
+    assert stage._over_engineering(_inp(dormant)).level == "none"
+    neglected = Observations(analyzers=frozenset({"modules"}), authors=0, module_names=("app",))
+    under = stage._under_evolution(_inp(neglected))
+    assert not any("people" in e for e in under.evidence)
+
+
+def test_given_single_relational_database_when_scored_then_never_over_engineering() -> None:
+    for db in ("postgres", "mysql", "sqlserver", "oracle"):
+        assert stage._over_engineering(_inp(Observations(authors=3, infra=(db,)))).level == "none"
+    low_load = _inp(Observations(infra=("postgres",)), Answers(rps_avg=2))
+    assert stage._over_engineering(low_load).level == "none"
+    with_cache = stage._over_engineering(_inp(Observations(authors=3, infra=("postgres", "redis"))))
+    assert with_cache.score == 0.1
+    assert with_cache.evidence == ("infrastructure (redis) at low load or with a small team",)
+    # A second relational database is no longer the primary datastore.
+    two = stage._over_engineering(_inp(Observations(authors=3, infra=("mysql", "postgres"))))
+    assert two.score == 0.1
+    assert two.evidence == ("infrastructure (postgres) at low load or with a small team",)
+
+
 def test_given_team_growth_when_signals_then_growth_signal() -> None:
     assert ("team-growth", 2, 1.0) in _ids(
         _inp(answers=Answers(team_size=14, team_size_previous=4))

@@ -63,10 +63,12 @@ from pragmatic_arch.calc.sheet import Sheet, render
 from pragmatic_arch.calc.sla import (
     CONVENTIONS,
     DEFAULT_CONVENTION,
+    OperatingWindow,
     composite,
     downtime_budget,
     downtime_cost,
     downtime_table,
+    operating_window,
 )
 from pragmatic_arch.core.clikit import (
     EXIT_OK,
@@ -170,6 +172,42 @@ def _convention_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _window_options(parser: argparse.ArgumentParser) -> None:
+    """Add ``--hours-per-day`` and ``--days-per-week`` (the SLA's operating window).
+
+    Args:
+        parser: Sub-parser.
+    """
+    parser.add_argument(
+        "--hours-per-day",
+        type=_number,
+        metavar="H",
+        help="operating hours a day the SLA covers, e.g. 14 for 06:00-20:00 (default 24); "
+        "only downtime inside the window counts (plugin addition)",
+    )
+    parser.add_argument(
+        "--days-per-week",
+        type=_number,
+        metavar="D",
+        help="operating days a week the SLA covers, e.g. 6 for Mon-Sat (default 7)",
+    )
+
+
+def _window(args: argparse.Namespace) -> OperatingWindow | None:
+    """Build the operating window from the parsed flags.
+
+    Args:
+        args: Parsed arguments.
+
+    Returns:
+        The window, or ``None`` for 24/7.
+
+    Raises:
+        CalcInputError: For out-of-range values.
+    """
+    return operating_window(args.hours_per_day, args.days_per_week)
+
+
 # --- sla ------------------------------------------------------------------------------
 
 
@@ -188,6 +226,7 @@ def _configure_downtime(parser: argparse.ArgumentParser) -> None:
         help="one or more availabilities in percent, e.g. 99.9 99.99",
     )
     _convention_option(parser)
+    _window_options(parser)
 
 
 def _configure_composite(parser: argparse.ArgumentParser) -> None:
@@ -230,6 +269,13 @@ def _configure_budget(parser: argparse.ArgumentParser) -> None:
         help="downtime per offline migration (default 60: the book's 'about an hour')",
     )
     _convention_option(parser)
+    _window_options(parser)
+    parser.add_argument(
+        "--deploys-outside-window",
+        action="store_true",
+        help="deployments run outside the operating window: only an overrun past the "
+        "nightly gap counts against the budget (needs --hours-per-day or --days-per-week)",
+    )
 
 
 def _configure_downtime_cost(parser: argparse.ArgumentParser) -> None:
@@ -547,13 +593,16 @@ CALCULATIONS: tuple[Calculation[Any], ...] = (
         "sla",
         "downtime",
         "allowed downtime per year, month, week and day",
-        "Allowed downtime = (1 - availability) x period (book Step 3).",
+        "Allowed downtime = (1 - availability) x period (book Step 3). With an operating "
+        "window (--hours-per-day, --days-per-week) every period holds its operating time "
+        "only, for SLAs scoped to business hours.",
         (
             "pa sla downtime --availability 99.9",
             "pa sla downtime --availability 99.5 99.9 99.99 --convention book",
+            "pa sla downtime --availability 99.9 --hours-per-day 14 --days-per-week 6",
         ),
         _configure_downtime,
-        lambda a: downtime_table(a.availability, a.convention),
+        lambda a: downtime_table(a.availability, a.convention, window=_window(a)),
         downtime_sheet,
     ),
     Calculation(
@@ -574,8 +623,15 @@ CALCULATIONS: tuple[Calculation[Any], ...] = (
         "sla",
         "budget",
         "planned downtime versus the monthly downtime budget",
-        "Deployments and offline migrations consume the same budget as incidents.",
-        ("pa sla budget --availability 99.9 --deploys-per-month 8 --downtime-per-deploy-min 5",),
+        "Deployments and offline migrations consume the same budget as incidents. With an "
+        "operating window, only downtime inside it counts; --deploys-outside-window takes "
+        "off-hours deployments out of the budget (book Step 5: an off-hours window makes "
+        "basic deployment acceptable).",
+        (
+            "pa sla budget --availability 99.9 --deploys-per-month 8 --downtime-per-deploy-min 5",
+            "pa sla budget --availability 99.9 --deploys-per-month 20 --downtime-per-deploy-min 5 "
+            "--hours-per-day 14 --days-per-week 6 --deploys-outside-window",
+        ),
         _configure_budget,
         lambda a: downtime_budget(
             a.availability,
@@ -584,6 +640,8 @@ CALCULATIONS: tuple[Calculation[Any], ...] = (
             offline_migrations_per_year=a.offline_migrations_per_year,
             downtime_per_migration_min=a.downtime_per_migration_min,
             convention=a.convention,
+            window=_window(a),
+            deploys_outside_window=a.deploys_outside_window,
         ),
         budget_sheet,
     ),

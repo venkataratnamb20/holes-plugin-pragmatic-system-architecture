@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from pragmatic_arch.core.fs import DiskSource, snapshot
+from pragmatic_arch.core.fs import DiskSource, inside_root, snapshot
 
 KINDS: frozenset[str] = frozenset(
     {"drivers", "domain", "environment", "deployment", "release", "testing", "stage"}
@@ -153,10 +153,11 @@ def find_blocks(root: Path, docs_dir: str) -> Mapping[str, tuple[Block, ...]]:
 
     Returns:
         Kind to blocks (valid and invalid) in path order; paths are root-relative.
+        Empty when the directory is missing or resolves outside the repository.
     """
     docs = Path(root) / docs_dir
     found: dict[str, list[Block]] = {}
-    if not docs.is_dir():
+    if not docs.is_dir() or not inside_root(root, docs):
         return {}
     snap = snapshot(docs, git=None)
     for entry in snap.files:

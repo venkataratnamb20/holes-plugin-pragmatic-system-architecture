@@ -2,7 +2,7 @@
 description: "Choose a release strategy, plan a backward-compatible parallel change, or write a blameless post-mortem."
 argument-hint: '[assess|parallel-change "change"|postmortem]'
 disable-model-invocation: true
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Agent, Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" *)
 ---
 
 # /pragmatic-arch:release — Step 5
@@ -11,7 +11,7 @@ Mode: $ARGUMENTS (empty → `assess`).
 Load skill `pragmatic-arch:release-strategy` (strategies, elimination rules, expand/contract
 steps, post-mortem template). Ranking is simplest-sufficient first; no default to canary.
 
-## Inputs (§D blocks under `docs/architecture/`)
+## Inputs (the `pragmatic-arch` blocks under `docs/architecture/`)
 - `environment` (sla, time_zones, competency, infra_team, regulation), `deployment`
   (instances), `drivers` (key drivers), and an existing `release` block in `release.md`.
 
@@ -21,7 +21,8 @@ steps, post-mortem template). Ranking is simplest-sufficient first; no default t
    opinion launch agent `pragmatic-arch:release-reviewer` with the project root and the review
    JSON path if `docs/architecture/review/architecture-review.json` exists.
 2. `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide release --from-docs`; ask only for the answers it
-   lists as missing, write them all to `docs/architecture/release-answers.json`, then run
+   lists as missing (also `platform`, and `operating_window` when the SLA covers business
+   hours only), write them all to `docs/architecture/release-answers.json`, then run
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" decide release --answers docs/architecture/release-answers.json`.
 3. Present the allowed strategies ranked, the eliminations and the downtime-budget check;
    mark rules the plugin derived. The user picks.

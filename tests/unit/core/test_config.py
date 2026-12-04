@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,6 +26,7 @@ from pragmatic_arch.core.config import (
     parse_config,
     resolve_adr_dir,
 )
+from pragmatic_arch.core.fs import MAX_CONFIG_BYTES
 
 MakeRepo = Callable[..., Path]
 
@@ -242,3 +245,89 @@ def test_resolve_adr_dir(make_repo: MakeRepo, tmp_path: Path) -> None:
     assert resolve_adr_dir(root, default_config()) == root / "docs/decisions"
     configured = parse_config({"adr_dir": "records"})
     assert resolve_adr_dir(root, configured) == root / "records"
+
+
+# ------------------------------------------------- hostile config files (FIX-A item 1)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_load_config_rejects_fifo_and_device_configs_without_blocking(tmp_path: Path) -> None:
+    fifo_root = tmp_path / "fifo"
+    fifo_root.mkdir()
+    os.mkfifo(fifo_root / CONFIG_FILENAME)
+    zero_root = tmp_path / "zero"
+    zero_root.mkdir()
+    (zero_root / CONFIG_FILENAME).symlink_to("/dev/zero")
+    started = time.monotonic()
+    for root in (fifo_root, zero_root):
+        with pytest.raises(ConfigError, match="cannot read file"):
+            load_config(root, {})
+    assert time.monotonic() - started < 1
+
+
+def test_load_config_rejects_oversized_configs(tmp_path: Path) -> None:
+    padding = " " * (MAX_CONFIG_BYTES + 1)
+    (tmp_path / CONFIG_FILENAME).write_text("{}" + padding, encoding="utf-8")
+    with pytest.raises(ConfigError, match="larger than"):
+        load_config(tmp_path, {})
+
+
+def test_load_config_rejects_symlinks_escaping_the_repository(tmp_path: Path) -> None:
+    outside = tmp_path / "elsewhere.json"
+    outside.write_text('{"docs_dir": "d"}', encoding="utf-8")
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / CONFIG_FILENAME).symlink_to(outside)
+    with pytest.raises(ConfigError, match="outside"):
+        load_config(root, {})
+    (root / "shared.json").write_text('{"docs_dir": "d"}', encoding="utf-8")
+    (root / CONFIG_FILENAME).unlink()
+    (root / CONFIG_FILENAME).symlink_to(root / "shared.json")
+    assert load_config(root, {}).docs_dir == "d"
+
+
+@pytest.mark.parametrize(
+    ("content", "fragment"),
+    [
+        (b'{"docs_dir": "\xff"}', "not UTF-8"),
+        (b"[" * 100_000, "nested too deeply"),
+        (b'{"thresholds": {"x": 1' + b"0" * 5000 + b"}}", "invalid JSON"),
+        (b'{"thresholds": {"hotspot_top_n": 1' + b"0" * 400 + b"}}", "hotspot_top_n"),
+    ],
+)
+def test_load_config_turns_every_decoding_failure_into_config_error(
+    tmp_path: Path, content: bytes, fragment: str
+) -> None:
+    (tmp_path / CONFIG_FILENAME).write_bytes(content)
+    with pytest.raises(ConfigError, match=fragment):
+        load_config(tmp_path, {})
+
+
+def test_hostile_config_still_gets_policy_floors_in_hooks(tmp_path: Path) -> None:
+    from pragmatic_arch.hooks.profiles import security_context
+
+    policy = tmp_path / "org.json"
+    policy.write_text(json.dumps({"min_security_block": "high"}), encoding="utf-8")
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / CONFIG_FILENAME).write_bytes(b"[" * 100_000)
+    ctx = security_context(root, {"PRAGMATIC_ARCH_POLICY": str(policy)})
+    assert ctx.policy.security_block == "high"
+    assert ctx.config.policy_source == str(policy)
+
+
+# --------------------------------------------- repository-relative dirs (FIX-A item 4)
+
+
+@pytest.mark.parametrize("key", ["docs_dir", "adr_dir"])
+@pytest.mark.parametrize(
+    "value", ["../outside", "/etc", "a/../../b", "..", "C:/Users/x", "\\\\server\\share", "~/x"]
+)
+def test_dirs_must_stay_inside_the_repository(key: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=f"{key}: must be a relative path inside"):
+        parse_config({key: value})
+
+
+def test_relative_dirs_are_still_accepted() -> None:
+    cfg = parse_config({"docs_dir": "./docs/arch/", "adr_dir": "docs/a..b"})
+    assert (cfg.docs_dir, cfg.adr_dir) == ("docs/arch", "docs/a..b")

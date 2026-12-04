@@ -4,17 +4,23 @@
 split into simple commands with :mod:`shlex` (punctuation-aware, so ``&&``, ``||``,
 ``;``, ``|``, ``&`` and newlines separate commands while quotes are respected); when the
 quoting is unbalanced it falls back to a conservative whitespace split. Wrappers such as
-``sudo``, ``env VAR=x``, ``command``, ``time`` and ``nohup`` are peeled off and
-``sh -c "..."``/``bash -lc "..."``/``eval "..."`` bodies are checked recursively.
+``sudo``, ``env VAR=x``, ``command``, ``time``, ``nohup``, ``timeout`` and ``xargs`` are
+peeled off and ``sh -c "..."``/``bash -lc "..."``/``eval "..."`` bodies are checked
+recursively.
 
 Decisions (the most severe one wins):
 
-* **deny** - ``git add``/``git stage`` of secret material: ``.env`` files (not
-  ``.env.example``/``.sample``/``.template``/``.dist``), ``*.pem``, ``*.key``, ``*.p12``,
-  ``*.pfx``, ``*.jks``, ``*.keystore`` and SSH private keys (``id_rsa``...);
+* **deny** - ``git add``/``git stage`` of secret material: ``.env`` files and ``.envrc``
+  (not ``.env.example``/``.sample``/``.template``/``.dist``), ``*.pem``, ``*.key`` (except
+  translation, locale and presentation files such as ``translations.key``), ``*.p12``,
+  ``*.pfx``, ``*.jks``, ``*.keystore``, ``credentials.json``, ``.npmrc``, Terraform state
+  (``*.tfstate``, ``*.tfstate.backup``) and SSH private keys (``id_rsa``...);
 * **ask** - piping a download (``curl``/``wget``) into a shell or interpreter, running a
   process substitution or ``$(...)`` of a download, ``terraform apply|destroy
   -auto-approve`` and ``pip install --trusted-host``.
+
+Not covered (documented): paths that only expand at run time (``git add -A``, ``git add
+.``, globs, ``xargs`` input), obfuscated commands and anything beyond three nesting levels.
 
 Examples:
     >>> check_command("git add .env")[0]
@@ -50,12 +56,19 @@ _WRAPPER_VALUE_OPTIONS = frozenset({"-u", "-g", "-C", "-D", "-p", "-r", "-t", "-
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"})
 _INTERPRETERS = frozenset({*_SHELLS, "python", "python3", "perl", "ruby", "node"})
+_XARGS_VALUE_OPTIONS = frozenset({"-I", "-L", "-n", "-P", "-d", "-E", "-s", "-a"})
+_TIMEOUT_VALUE_OPTIONS = frozenset({"-s", "-k", "--signal", "--kill-after"})
 _DOWNLOADERS = frozenset({"curl", "wget"})
 _GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
 _SECRET_PATTERNS = (
     ".env",
     ".env.*",
     "*.env",
+    ".envrc",
+    "credentials.json",
+    ".npmrc",
+    "*.tfstate",
+    "*.tfstate.backup",
     "*.pem",
     "*.key",
     "*.p12",
@@ -68,6 +81,10 @@ _SECRET_PATTERNS = (
     "id_ed25519",
 )
 _SAFE_ENV_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults", ".pub")
+_NOT_SECRET_KEY = re.compile(
+    r"(?:translation|i18n|l10n|locale|lang|message|string|slide|presentation|keynote|deck)"
+)
+"""``*.key`` stems that name translation tables or Keynote decks, not private keys."""
 _DOWNLOAD_SUBST = re.compile(r"(?:<\(|\$\(|`)\s*(?:sudo\s+)?(?:curl|wget)\b")
 _PATHSPEC_MAGIC = re.compile(r"^:(?:\([^)]*\)|/)?")
 
@@ -149,6 +166,22 @@ def _program(word: str) -> str:
     return name.removesuffix(".exe")
 
 
+def _skip_options(words: list[str], index: int, with_value: frozenset[str]) -> int:
+    """Skip the options of a wrapper such as ``xargs`` or ``timeout``.
+
+    Args:
+        words: Command words.
+        index: Position just after the wrapper's name.
+        with_value: Options that consume the following word.
+
+    Returns:
+        Position of the first non-option word.
+    """
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in with_value else 1
+    return index
+
+
 def _unwrap(words: list[str]) -> list[str]:
     """Drop leading variable assignments, wrapper programs and their options.
 
@@ -162,16 +195,18 @@ def _unwrap(words: list[str]) -> list[str]:
     wrapped = False
     while index < len(words):
         word = words[index]
+        program = _program(word)
         if wrapped and word in _WRAPPER_VALUE_OPTIONS:
             index += 2
         elif _ASSIGNMENT.match(word) or (wrapped and word.startswith("-")):
             index += 1
-        elif _program(word) in _WRAPPERS:
+        elif program in _WRAPPERS:
             wrapped = True
             index += 1
-        elif _program(word) == "timeout":
-            wrapped = True
-            index += 2
+        elif program == "timeout":  # timeout [options] DURATION command...
+            index = _skip_options(words, index + 1, _TIMEOUT_VALUE_OPTIONS) + 1
+        elif program == "xargs":  # its flags differ from sudo's (-r takes no value)
+            index = _skip_options(words, index + 1, _XARGS_VALUE_OPTIONS)
         else:
             break
     return words[index:]
@@ -189,6 +224,8 @@ def _is_secret_path(path: str) -> bool:
     cleaned = _PATHSPEC_MAGIC.sub("", path)
     name = cleaned.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
     if not name or name.endswith(_SAFE_ENV_SUFFIXES):
+        return False
+    if name.endswith(".key") and _NOT_SECRET_KEY.search(name):
         return False
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in _SECRET_PATTERNS)
 

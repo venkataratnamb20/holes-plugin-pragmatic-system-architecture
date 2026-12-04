@@ -1,6 +1,6 @@
 ---
 name: bounded-contexts
-description: "Use when splitting a domain into core/supporting/generic subdomains or bounded contexts, deciding build vs buy, or drawing a context map (upstream/downstream, ACL, shared kernel, open host). Writes and validates context-map.json."
+description: "Use when splitting a domain into core/supporting/generic subdomains or bounded contexts (DDD strategic design: where the boundaries go), deciding build vs buy, or drawing a context map (upstream/downstream, ACL, shared kernel, open host)."
 user-invocable: false
 ---
 
@@ -56,7 +56,7 @@ pieces connect (**context map**). This is the basis for modules, whatever the de
 5. **Map.** List contexts and external systems; per pair decide upstream/downstream from
    the canvases' inbound/outbound lists; choose patterns; annotate each context with
    classification, complexity and the questions it answers.
-6. **Write `context-map.json`** (shape below), then validate and render:
+6. **Write `context-map.json`** once the user agrees (shape below), then validate and render:
    ```bash
    sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" context-map validate --file docs/architecture/domain/context-map.json
    sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" context-map render --file docs/architecture/domain/context-map.json
@@ -69,7 +69,8 @@ pieces connect (**context map**). This is the basis for modules, whatever the de
 
 ## Artifacts (under `docs/architecture/domain/`)
 
-- `context-map.json` — the single `domain` block (§D). Keep `processes` from discovery:
+- `context-map.json` — the single `domain` block (artifact contract). Keep `processes` from
+  discovery:
 
 ```json
 {

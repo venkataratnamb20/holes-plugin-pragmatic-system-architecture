@@ -57,15 +57,19 @@ __all__ = [
     "DEFAULT_CACHE_BYTES",
     "DEFAULT_IGNORED_DIRS",
     "LANGUAGES",
+    "MAX_CONFIG_BYTES",
     "MAX_FILE_BYTES",
     "DiskSource",
     "MemorySource",
     "RepoSnapshot",
     "SourceFile",
     "TextSource",
+    "UnsafeFileError",
     "detect_language",
+    "inside_root",
     "match_glob",
     "path_matches_any",
+    "read_small_file",
     "rel_posix",
     "snapshot",
     "snapshot_from_texts",
@@ -342,6 +346,86 @@ def _read_regular(path: str) -> bytes | None:
         return None
     finally:
         os.close(fd)
+
+
+MAX_CONFIG_BYTES = 256 * 1024
+"""Cap for configuration-like files (project config, organisation policy)."""
+
+
+class UnsafeFileError(OSError):
+    """A file that must not be read: not regular, too large, or a symlink out of the root."""
+
+
+def inside_root(root: Path | str, path: Path | str) -> bool:
+    """Tell whether a path, with every symlink resolved, stays inside a root.
+
+    Args:
+        root: Repository root.
+        path: Candidate path (it need not exist; existing symlinked parents count).
+
+    Returns:
+        ``True`` for the root itself or anything below it.
+    """
+    real = os.path.normcase(os.path.realpath(path))
+    return _within(real, os.path.normcase(os.path.realpath(root)))
+
+
+def _check_link(path: Path, root: Path | str | None) -> None:
+    """Refuse a symlink whose target lies outside ``root`` (when a root is given).
+
+    Args:
+        path: The symlink.
+        root: Directory the target must stay in, or ``None`` to allow any target.
+
+    Raises:
+        UnsafeFileError: When the target escapes ``root``.
+    """
+    if root is not None and not inside_root(root, path):
+        raise UnsafeFileError(f"{path.name} is a symlink pointing outside the repository")
+
+
+def read_small_file(path: Path | str, *, max_bytes: int, root: Path | str | None = None) -> bytes:
+    """Read a small regular file defensively (configuration, policy, baseline).
+
+    A repository controls these files, so a planted FIFO, a symlink to ``/dev/zero`` or
+    a huge file must fail fast instead of hanging or exhausting memory: the path is
+    ``lstat``-ed, symlinks may not leave ``root``, the file is opened non-blocking and
+    re-checked with ``fstat`` on the descriptor, and at most ``max_bytes + 1`` bytes are
+    read.
+
+    Args:
+        path: File to read.
+        max_bytes: Largest accepted size.
+        root: When given, a symlinked ``path`` must resolve inside this directory.
+
+    Returns:
+        The file content.
+
+    Raises:
+        FileNotFoundError: When the file (or a symlink's target) does not exist.
+        UnsafeFileError: For non-regular, oversized or root-escaping files.
+        OSError: When the file cannot be read.
+    """
+    target = Path(path)
+    if stat.S_ISLNK(target.lstat().st_mode):
+        _check_link(target, root)
+    if not stat.S_ISREG(target.stat().st_mode):
+        raise UnsafeFileError(f"{target.name} is not a regular file")
+    too_large = UnsafeFileError(f"{target.name} is larger than {max_bytes} bytes")
+    fd = os.open(target, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise UnsafeFileError(f"{target.name} is not a regular file")
+        if info.st_size > max_bytes:
+            raise too_large
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            data = handle.read(max_bytes + 1)
+    finally:
+        os.close(fd)
+    if len(data) > max_bytes:  # the file grew after fstat
+        raise too_large
+    return data
 
 
 class DiskSource:

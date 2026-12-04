@@ -8,6 +8,13 @@ The others make the book's prerequisites and warnings computable and are tagged
 basic, and canary needs a clear business gain and observability. Blue-green and
 continuous delivery are never eliminated, so there is always a recommendation.
 
+Two more facts refine the ranking (plugin defaults). An SLA ``operating_window`` scopes the
+downtime budget to the hours it covers, and ``deploy_outside_window`` takes basic deploys
+out of that budget and out of the strict-SLA rule (book Step 5: an off-hours window makes
+basic deployment acceptable). A ``platform`` with native rolling updates (Kubernetes, ECS,
+App Service), at least 2 instances and ``db_changes: false`` puts rolling before blue-green,
+which there needs a second environment; the simplest sufficient option still comes first.
+
 Rules are data (:data:`RULES`) with one check function each (Registry + Strategy);
 :func:`evaluate` is the Facade. The downtime budget comes from
 :mod:`pragmatic_arch.decide.sla_budget`, the only place that talks to ``calc.sla``.
@@ -32,7 +39,7 @@ from pragmatic_arch.decide.schemas import (
     AnswersError,
     require_valid,
 )
-from pragmatic_arch.decide.sla_budget import yearly_downtime
+from pragmatic_arch.decide.sla_budget import window_gap_minutes, window_share, yearly_downtime
 
 __all__ = [
     "RULES",
@@ -54,6 +61,10 @@ MANY_TIME_ZONES = 3
 FEW_THOUSAND_USERS = 5_000
 BUDGET_CAUTION_PCT = 50.0
 _DAYS_IN_MONTHS = 12
+NATIVE_ROLLING: frozenset[str] = frozenset({"kubernetes", "ecs", "app-service"})
+"""Platforms that roll instances out natively (no second environment to build)."""
+_SECOND_ENVIRONMENT = frozenset({"kubernetes", "ecs", "vm"})
+"""Platforms where blue-green needs a second environment and a traffic switch."""
 
 DowntimeProvider = Callable[[float], tuple[float, str]]
 """``availability % -> (yearly seconds, source)``; :func:`sla_budget.yearly_downtime`."""
@@ -94,6 +105,10 @@ class ReleaseAnswers:
         observability: Whether versions can be compared on errors, latency and usage.
         deploys_per_month: Planned production deploys per month.
         downtime_per_deploy_min: Downtime of one basic deploy, in minutes.
+        platform: Where production runs (``kubernetes``, ``ecs``, ``app-service`` ...).
+        hours_per_day: Operating hours a day the SLA covers (``None`` = no window given).
+        days_per_week: Operating days a week the SLA covers (``None`` = no window given).
+        deploy_outside_window: Basic deploys run outside the operating window.
     """
 
     instances: int | None = None
@@ -111,6 +126,15 @@ class ReleaseAnswers:
     observability: bool | None = None
     deploys_per_month: float | None = None
     downtime_per_deploy_min: float | None = None
+    platform: str | None = None
+    hours_per_day: float | None = None
+    days_per_week: float | None = None
+    deploy_outside_window: bool | None = None
+
+    @property
+    def windowed(self) -> bool:
+        """Whether an operating window was given."""
+        return self.hours_per_day is not None
 
 
 @dataclass(frozen=True)
@@ -124,9 +148,13 @@ class DowntimeBudget:
         month_seconds: Allowed downtime per average month (year / 12).
         source: ``calc.sla`` or ``fallback`` (book formula, 365-day year).
         convention: Year length convention.
-        deploy_seconds: Planned basic-deploy downtime per year, when known.
+        deploy_seconds: Planned basic-deploy downtime per year that counts against the
+            budget, when known (only an overrun past the nightly gap when deploying
+            outside the operating window).
         used_pct: Share of the budget the deploys use, when known.
         fits: Whether the deploys fit the budget, when known.
+        window: The SLA's operating window, described (``None`` = 24/7).
+        deploys_outside_window: Basic deploys run outside the operating window.
     """
 
     sla: float
@@ -138,6 +166,8 @@ class DowntimeBudget:
     deploy_seconds: float | None = None
     used_pct: float | None = None
     fits: bool | None = None
+    window: str | None = None
+    deploys_outside_window: bool = False
 
 
 @dataclass(frozen=True)
@@ -327,9 +357,10 @@ _CHECKS: Mapping[str, Check] = MappingProxyType(
         "risk-appetite": lambda a, _b: (
             "the business prefers scheduled go-lives" if a.risk_averse else None
         ),
+        # Deploys outside the SLA's operating window never touch its budget (Step 5).
         "strict-sla": lambda a, _b: (
             f"a {a.sla:g}% SLA leaves too little downtime for stop-and-restart deploys"
-            if a.sla is not None and a.sla >= STRICT_SLA
+            if a.sla is not None and a.sla >= STRICT_SLA and not a.deploy_outside_window
             else None
         ),
         "many-time-zones": lambda a, _b: (
@@ -416,6 +447,9 @@ def parse_answers(raw: object) -> ReleaseAnswers:
     data = require_valid(raw, RELEASE_ANSWERS_SCHEMA, what="release")
     skills = cast(Mapping[str, int], data.get("skills", {}))
     team = _int(data, "team_size")
+    window = _window(data)
+    outside = _flag(data, "deploy_outside_window")
+    off_hours = _flag(data, "off_hours_window")
     problems = []
     if skills and team is None:
         problems.append("team_size is required when skills are given")
@@ -424,6 +458,13 @@ def parse_answers(raw: object) -> ReleaseAnswers:
         for name, count in skills.items()
         if team is not None and count > team
     ]
+    if outside and (window is None or window_gap_minutes(*window) <= 0):
+        problems.append(
+            "deploy_outside_window needs an operating_window that leaves time outside it "
+            "(hours_per_day below 24 or days_per_week below 7)"
+        )
+    if outside and off_hours is False:
+        problems.append("deploy_outside_window contradicts off_hours_window = false")
     if problems:
         raise AnswersError("release", problems)
     return ReleaseAnswers(
@@ -431,7 +472,8 @@ def parse_answers(raw: object) -> ReleaseAnswers:
         sla=_float(data, "sla"),
         users=_int(data, "users"),
         time_zones=_int(data, "time_zones"),
-        off_hours_window=_flag(data, "off_hours_window"),
+        # Deploying outside the operating window implies an off-hours window exists.
+        off_hours_window=True if outside else off_hours,
         existing_infra=_flag(data, "existing_infra"),
         team_size=team,
         skills=MappingProxyType(dict(skills)),
@@ -442,7 +484,27 @@ def parse_answers(raw: object) -> ReleaseAnswers:
         observability=_flag(data, "observability"),
         deploys_per_month=_float(data, "deploys_per_month"),
         downtime_per_deploy_min=_float(data, "downtime_per_deploy_min"),
+        platform=cast(str | None, data.get("platform")),
+        hours_per_day=None if window is None else window[0],
+        days_per_week=None if window is None else window[1],
+        deploy_outside_window=outside,
     )
+
+
+def _window(data: Mapping[str, object]) -> tuple[float, float] | None:
+    """Read the validated operating window (missing fields default to 24 h and 7 days).
+
+    Args:
+        data: Validated answers.
+
+    Returns:
+        ``(hours_per_day, days_per_week)``, or ``None`` when no window is given.
+    """
+    raw = data.get("operating_window")
+    if not isinstance(raw, Mapping):
+        return None
+    hours, days = _float(raw, "hours_per_day"), _float(raw, "days_per_week")
+    return (24.0 if hours is None else hours, 7.0 if days is None else days)
 
 
 # --------------------------------------------------------------------------- reasoning
@@ -460,23 +522,48 @@ def _budget(answers: ReleaseAnswers, provider: DowntimeProvider) -> DowntimeBudg
     """
     if answers.sla is None:
         return None
-    year, source = provider(answers.sla)
+    full_year, source = provider(answers.sla)
+    hours, days = answers.hours_per_day, answers.days_per_week
+    window = None if hours is None or days is None else (hours, days)
+    # Only downtime inside the SLA's operating window counts (plugin addition).
+    year = full_year if window is None else full_year * window_share(*window)
+    outside = bool(answers.deploy_outside_window)
     budget = DowntimeBudget(
         sla=answers.sla,
         year_seconds=year,
         year_text=format_duration(year),
         month_seconds=year / _DAYS_IN_MONTHS,
         source=source,
+        window=None if window is None else _describe_window(*window),
+        deploys_outside_window=outside,
     )
     if answers.deploys_per_month is None or answers.downtime_per_deploy_min is None:
         return budget
-    planned = answers.deploys_per_month * 12 * answers.downtime_per_deploy_min * 60
+    per_deploy = answers.downtime_per_deploy_min
+    if outside and window is not None:
+        # Book Step 5: off-hours deploys leave the SLA alone; only an overrun counts.
+        per_deploy = max(0.0, per_deploy - window_gap_minutes(*window))
+    planned = answers.deploys_per_month * 12 * per_deploy * 60
     return replace(
         budget,
         deploy_seconds=planned,
         used_pct=round(100.0 * planned / year, 1),
         fits=planned <= year,
     )
+
+
+def _describe_window(hours_per_day: float, days_per_week: float) -> str:
+    """Describe an operating window (same wording as ``pa sla``).
+
+    Args:
+        hours_per_day: Operating hours per day.
+        days_per_week: Operating days per week.
+
+    Returns:
+        E.g. ``"14 h a day, 6 days a week (50% of the calendar)"``.
+    """
+    share = round(window_share(hours_per_day, days_per_week) * 100, 2)
+    return f"{hours_per_day:g} h a day, {days_per_week:g} days a week ({share:g}% of the calendar)"
 
 
 def _fits(name: str, answers: ReleaseAnswers) -> tuple[Reason, ...]:
@@ -493,7 +580,15 @@ def _fits(name: str, answers: ReleaseAnswers) -> tuple[Reason, ...]:
         reasons = [Reason("Lowest cost and a simple process; only one version to support.")]
         small = answers.users is None or answers.users <= FEW_THOUSAND_USERS
         modest = answers.sla is None or answers.sla < STRICT_SLA
-        if answers.off_hours_window and small and modest:
+        if answers.deploy_outside_window:
+            reasons.append(
+                Reason(
+                    "Deploys run outside the SLA's operating window, so their downtime leaves "
+                    "the budget untouched: basic deployment is acceptable.",
+                    "plugin-default",
+                )
+            )
+        elif answers.off_hours_window and small and modest:
             reasons.append(
                 Reason(
                     "Off-hours window, a small user base and a modest SLA: basic deployment "
@@ -503,15 +598,23 @@ def _fits(name: str, answers: ReleaseAnswers) -> tuple[Reason, ...]:
             )
         return tuple(reasons)
     if name == "rolling" and answers.instances and answers.instances >= 2:
-        return (
+        reasons = [
             Reason(
                 f"Reuses your {answers.instances} instances behind the load balancer: gradual "
                 f"exposure in steps of 1/{answers.instances} without routing infrastructure."
-            ),
-        )
+            )
+        ]
+        if _native_rolling(answers):
+            reasons.append(
+                Reason(
+                    f"Rolling updates are built into {answers.platform}: no second environment "
+                    "or traffic switch to build, so it ranks before blue-green.",
+                    "plugin-default",
+                )
+            )
+        return tuple(reasons)
     texts = {
-        "blue-green": "Near-zero downtime at moderate cost (PaaS slots); the benefits usually "
-        "outweigh the complexity.",
+        "blue-green": _blue_green_text(answers.platform),
         "rolling": "Gradual exposure in steps of 1/N, reusing the instance pool.",
         "canary": "Incremental exposure and early real-user feedback; the most complex option, "
         "worth it only when the business clearly gains.",
@@ -521,6 +624,74 @@ def _fits(name: str, answers: ReleaseAnswers) -> tuple[Reason, ...]:
         "team practices, then the organisation, then customers.",
     }
     return (Reason(texts[name]),)
+
+
+def _blue_green_text(platform: str | None) -> str:
+    """Describe blue-green for the platform it would run on.
+
+    Args:
+        platform: Where production runs, if known.
+
+    Returns:
+        The book's description, adapted to the platform's support for it.
+    """
+    if platform == "app-service":
+        return (
+            "Near-zero downtime with the platform's deployment slots; the benefits usually "
+            "outweigh the complexity."
+        )
+    if platform in _SECOND_ENVIRONMENT:
+        return (
+            f"Near-zero downtime, but on {platform} it needs a second environment and a "
+            "traffic switch; the benefits usually outweigh the complexity."
+        )
+    return (
+        "Near-zero downtime at moderate cost (PaaS slots); the benefits usually outweigh "
+        "the complexity."
+    )
+
+
+def _native_rolling(answers: ReleaseAnswers) -> bool:
+    """Tell whether rolling is the platform's built-in update and safe to rank first.
+
+    Args:
+        answers: Parsed answers.
+
+    Returns:
+        ``True`` on Kubernetes, ECS or App Service with at least 2 instances and releases
+        known to avoid schema changes (``db_changes: false``).
+    """
+    return _rolling_platform(answers) and answers.db_changes is False
+
+
+def _rolling_platform(answers: ReleaseAnswers) -> bool:
+    """Tell whether the platform rolls instances natively and there are enough to roll.
+
+    Args:
+        answers: Parsed answers.
+
+    Returns:
+        ``True`` on Kubernetes, ECS or App Service with at least 2 instances.
+    """
+    return answers.platform in NATIVE_ROLLING and (answers.instances or 0) >= 2
+
+
+def _complexity(name: str, answers: ReleaseAnswers) -> int:
+    """Rank an option by complexity on this platform (1 = simplest).
+
+    Native rolling updates swap rolling and blue-green; basic stays the simplest.
+
+    Args:
+        name: Option name.
+        answers: Parsed answers.
+
+    Returns:
+        The complexity rank.
+    """
+    swap = {"rolling": "blue-green", "blue-green": "rolling"}
+    if _native_rolling(answers) and name in swap:
+        return _COMPLEXITY[swap[name]]
+    return _COMPLEXITY[name]
 
 
 def _cautions(
@@ -546,6 +717,14 @@ def _cautions(
             )
         )
     if name == "basic":
+        if answers.deploy_outside_window:
+            cautions.append(
+                Reason(
+                    "A deploy that overruns into the operating window counts against the "
+                    "SLA: keep each one inside the off-hours gap and roll back by default.",
+                    "plugin-default",
+                )
+            )
         if answers.users is not None and answers.users > FEW_THOUSAND_USERS:
             cautions.append(
                 Reason(
@@ -596,7 +775,7 @@ def _option(name: str, kind: str, answers: ReleaseAnswers, budget: DowntimeBudge
     return Option(
         name=name,
         kind=kind,
-        complexity=_COMPLEXITY[name],
+        complexity=_complexity(name, answers),
         allowed=not eliminations,
         rank=None,
         summary=_SUMMARIES[name],
@@ -691,7 +870,8 @@ PRACTICES: tuple[Reason, ...] = (
 _ANSWER_KEYS: tuple[str, ...] = (
     "instances", "sla", "users", "time_zones", "off_hours_window", "existing_infra",
     "team_size", "skills", "compliance", "risk_averse", "db_changes", "canary_business_gain",
-    "observability", "deploys_per_month", "downtime_per_deploy_min",
+    "observability", "deploys_per_month", "downtime_per_deploy_min", "platform",
+    "operating_window", "deploy_outside_window",
 )  # fmt: skip
 
 
@@ -700,11 +880,16 @@ def _unanswered(answers: ReleaseAnswers, key: str) -> bool:
 
     Args:
         answers: Parsed answers.
-        key: Field name.
+        key: Answer key.
 
     Returns:
-        ``True`` for ``None`` values and an empty skill matrix.
+        ``True`` for ``None`` values and an empty skill matrix; ``deploy_outside_window``
+        is asked only once an operating window is given.
     """
+    if key == "operating_window":
+        return not answers.windowed
+    if key == "deploy_outside_window" and not answers.windowed:
+        return False
     value = getattr(answers, key)
     return value is None or (key == "skills" and not value)
 
@@ -729,6 +914,11 @@ def _warnings(answers: ReleaseAnswers) -> tuple[str, ...]:
     if not answers.skills:
         warnings.append(
             "No skill matrix: canary and continuous deployment are not checked against team skills."
+        )
+    if _rolling_platform(answers) and answers.db_changes is None:
+        warnings.append(
+            f"db_changes unanswered: rolling would rank before blue-green on {answers.platform} "
+            "once releases are known to avoid breaking schema changes."
         )
     return tuple(warnings)
 

@@ -151,7 +151,13 @@ def test_from_docs_without_blocks_still_answers(make_repo: MakeRepo) -> None:
     result = _json(["decide", "release", "--from-docs", "--path", str(root)])
     assert result["recommended"] == "basic"
     assert any("no pragmatic-arch blocks" in p for p in result["inputs"]["problems"])  # type: ignore[index]
-    assert len(result["missing"]) == 15  # type: ignore[arg-type]
+    # deploy_outside_window is asked only once an operating window is known.
+    assert len(result["missing"]) == 17  # type: ignore[arg-type]
+    missing = result["missing"]
+    assert isinstance(missing, list)
+    keys = {m["key"] for m in missing}
+    assert {"platform", "operating_window"} <= keys
+    assert "deploy_outside_window" not in keys
 
 
 def test_answers_override_docs(make_repo: MakeRepo, tmp_path: Path) -> None:
@@ -198,8 +204,15 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
 def test_help_prints_the_answers_schemas() -> None:
     for decision, fields in (
         ("deployment", ("readiness", "heavy_operations", "modules", "chatty_with")),
-        ("release", ("existing_infra", "risk_averse", "db_changes", "canary_business_gain")),
-    ):
+        (
+            "release",
+            (
+                "existing_infra", "risk_averse", "db_changes", "canary_business_gain",
+                "platform", "operating_window", "hours_per_day", "days_per_week",
+                "deploy_outside_window", "app-service",
+            ),
+        ),
+    ):  # fmt: skip
         code, out, _ = _run(["decide", decision, "--help"])
         assert code == 0
         assert f"{decision}-answers.json" in out
@@ -207,6 +220,9 @@ def test_help_prints_the_answers_schemas() -> None:
         for name in fields:
             assert f'"{name}"' in out
         assert "plugin-default" in out
+    release_help = _run(["decide", "release", "--help"])[1]
+    assert "operating window" in release_help
+    assert "native rolling" in release_help
 
 
 REGISTER = """# Drivers
@@ -256,6 +272,16 @@ def test_drivers_lint_explicit_file_and_config_docs_dir(
     inside = root / "arch" / "drivers.md"
     result = _json(["drivers", "lint", "--path", str(root), "--file", str(inside)])
     assert result["file"] == "arch/drivers.md"
+
+
+def test_drivers_template_passes_its_own_lint() -> None:
+    # The skill's template deprioritises QA-4 without a measure; that is INFO, not a failure.
+    plugin = Path(decide_cli.__file__).resolve().parents[3]
+    template = plugin / "skills" / "architectural-drivers" / "references" / "drivers-template.md"
+    code, out, _ = _run(["drivers", "lint", "--path", str(plugin), "--file", str(template)])
+    assert code == 0, out
+    assert "INFO" in out
+    assert "QA-4" in out
 
 
 def test_drivers_lint_missing_file_or_path(make_repo: MakeRepo, tmp_path: Path) -> None:

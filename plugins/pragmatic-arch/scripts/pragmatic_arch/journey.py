@@ -593,8 +593,55 @@ _LOOP_TARGETS: tuple[tuple[str, int, str], ...] = (
 """Problem category → step to revisit (book: Step 7 re-runs Steps 2-4)."""
 
 
+_UNIT_CHANGE = re.compile(
+    r"\b(extract|split|separat|decoupl|fold|merg|consolidat|remov|microservice|own (deployment )?"
+    r"(unit|service))",
+    re.IGNORECASE,
+)
+"""Decision words that change the Step 4 deployment verdict (plugin heuristic)."""
+_UNIT_KEEP = re.compile(r"\b(keep|stay|remain)", re.IGNORECASE)
+"""Decision words that restate the current deployment verdict."""
+_DEPLOYMENT = area_key("Deployment strategy")
+
+
+def _rows(record: Mapping[str, object], key: str) -> list[Mapping[str, object]]:
+    """Return the object rows of a record list (``problems`` or ``decisions``).
+
+    Args:
+        record: Stage record.
+        key: List key.
+
+    Returns:
+        Rows that are JSON objects.
+    """
+    rows = record.get(key)
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _changes_units(decision: object) -> bool:
+    """Tell whether a deployment-strategy decision changes the deployment verdict.
+
+    Restating the verdict (one unit, keep the modular monolith) changes nothing; an
+    extraction, split, de-coupling or fold-back does.
+
+    Args:
+        decision: The decision text.
+
+    Returns:
+        ``True`` for a change of deployment units.
+    """
+    if not isinstance(decision, str):
+        return False
+    return bool(_UNIT_CHANGE.search(decision)) and not _UNIT_KEEP.search(decision)
+
+
 def _categories(record: Mapping[str, object]) -> set[str]:
-    """Collect the problem and decision categories named in a stage record.
+    """Collect the categories of a stage record that call for a loop.
+
+    Every problem row counts. A decision counts only when it changes an earlier step's
+    outcome: a deployment-strategy decision that changes the deployment verdict, or any
+    decision of a record past stage 1. A stage-1 record's other decisions restate the
+    initial design of Steps 2-4, so they loop nowhere.
 
     Args:
         record: Stage record.
@@ -602,17 +649,45 @@ def _categories(record: Mapping[str, object]) -> set[str]:
     Returns:
         Normalised category / area names (see :func:`area_key`).
     """
-    found: set[str] = set()
-    for key, field_name in (("problems", "category"), ("decisions", "area")):
-        rows = record.get(key)
-        for row in rows if isinstance(rows, list) else []:
-            if isinstance(row, dict) and isinstance(row.get(field_name), str):
-                found.add(area_key(row[field_name]))
+    categories = (row.get("category") for row in _rows(record, "problems"))
+    found = {area_key(c) for c in categories if isinstance(c, str)}
+    stage = record.get("stage")
+    evolved = isinstance(stage, int) and not isinstance(stage, bool) and stage >= 2
+    for row in _rows(record, "decisions"):
+        area = row.get("area")
+        if not isinstance(area, str):
+            continue
+        key = area_key(area)
+        if key == _DEPLOYMENT:
+            if _changes_units(row.get("decision")):
+                found.add(key)
+        elif evolved:
+            found.add(key)
     return found
+
+
+def _real_changes(record: Mapping[str, object]) -> bool:
+    """Tell whether ``what_changed`` lists a change (a ``baseline:`` line is not one).
+
+    Args:
+        record: Stage record.
+
+    Returns:
+        ``True`` when at least one text line describes a change.
+    """
+    changed = record.get("what_changed")
+    lines = changed if isinstance(changed, list) else []
+    return any(
+        isinstance(line, str) and not line.strip().lower().startswith("baseline") for line in lines
+    )
 
 
 def loops_from_record(record: Mapping[str, object] | None) -> tuple[Loop, ...]:
     """Derive Step-7 loops back to Steps 2-4 from a stage record.
+
+    Problem rows, real changes and decisions that change an earlier step's outcome loop
+    back (see :func:`_categories`); a first stage-1 record that restates the design and
+    lists only a ``baseline:`` line loops nowhere.
 
     Args:
         record: Latest stage record, or ``None``.
@@ -631,8 +706,7 @@ def loops_from_record(record: Mapping[str, object] | None) -> tuple[Loop, ...]:
     for category, step, reason in _LOOP_TARGETS:
         if area_key(category) in named:
             by_step.setdefault(step, reason)
-    changed = record.get("what_changed")
-    if isinstance(changed, list) and changed:
+    if _real_changes(record):
         by_step.setdefault(3, "the stage record lists changes; recompute RPS and the environment")
     return tuple(Loop(7, step, by_step[step]) for step in sorted(by_step))
 

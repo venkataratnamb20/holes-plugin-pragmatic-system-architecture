@@ -119,7 +119,7 @@ def test_scan_text_is_total_and_well_formed(path: str, text: str, precision: str
 
 # ------------------------------------------------------------------ bounded time
 
-RULE_BUDGET_S = 0.050
+RULE_BUDGET_S = 0.100  # 2x headroom over the ~35 ms measured so loaded CI runners don't flake
 """Per-rule budget on 100 KB of adversarial input (the hook calls every applicable rule)."""
 
 ADVERSARIAL_CHARS = 100_000

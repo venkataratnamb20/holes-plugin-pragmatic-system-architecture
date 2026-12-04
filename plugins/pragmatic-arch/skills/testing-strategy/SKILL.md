@@ -1,6 +1,6 @@
 ---
 name: testing-strategy
-description: "Use when deciding what to test at which level (unit, integration, E2E), judging test shape (pyramid, diamond, inverted), testing against real infrastructure instead of fakes, or planning load, stress or penetration tests. `pa scan tests_shape`."
+description: "Use when deciding what to test at which level (unit, integration, E2E, contract), judging test shape (pyramid, diamond, inverted), slow or flaky suites or too many E2E tests, fakes vs real infrastructure, or planning load or stress tests."
 user-invocable: false
 ---
 
@@ -20,7 +20,9 @@ security are tested — with deferred tests recorded as accepted risk.
    complex or complicated logic → pyramid (unit tests at least comparable to integration);
    CRUD or API-centric → diamond (integration dominates, thin unit layer); at app level a few
    E2E smoke tests.
-3. **If unit tests outnumber integration tests, it is a pyramid, not a diamond.**
+3. **If unit tests outnumber integration tests, it is a pyramid, not a diamond.** Below 10
+   test cases there is no shape yet (`insufficient-data`): never call such a suite inverted;
+   the advice is to add tests at the target shape, not to rebalance.
 4. **An inverted pyramid is legitimate only as a legacy safety net**: E2E on key processes
    before refactoring tangled or untested code. Never a greenfield plan; E2E-first greenfield
    ends in debt.
@@ -66,7 +68,7 @@ security are tested — with deferred tests recorded as accepted risk.
 8. **Security testing plan**: CI tools, pentest cadence and triggers
    ([references/security-testing.md](references/security-testing.md)).
 9. **Deferred tests** → accepted-risk entries and the tech-debt register.
-10. **Write** `docs/architecture/testing.md` from
+10. **Write**, once the user agrees, `docs/architecture/testing.md` from
     [references/testing-template.md](references/testing-template.md) with the block below.
 
 ## `pa` calls

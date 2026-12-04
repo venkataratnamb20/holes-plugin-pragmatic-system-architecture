@@ -1,6 +1,6 @@
 ---
 name: domain-discovery-workshops
-description: "Use when planning or running Event Storming or Domain Storytelling (big-picture or process level, on-site or remote), turning workshop notes into a board, or when asked to 'understand the business domain'. Writes *.board.md / *.story.md; `pa board lint`."
+description: "Use when planning or facilitating a workshop with domain experts (Event Storming or EventStorming at any level, Domain Storytelling, on-site or remote), turning workshop notes into a board, or when asked to 'understand the business domain'."
 user-invocable: false
 ---
 
@@ -56,7 +56,8 @@ boards and stories in the repo, before anyone designs modules or picks technolog
    Coarse DS: concrete opening scenario, numbered sentences, loop on "next / what if /
    anything else", annotations for failures, outline groups at actor, activity or
    meaning changes.
-6. **Write the files** in the text format of `references/board-format.md`, then lint each:
+6. **Write the files** (once the user agrees) in the text format of
+   `references/board-format.md`, then lint each:
    ```bash
    sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" board lint docs/architecture/domain/patient-treatment.board.md --fail-on medium
    sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" board lint docs/architecture/domain/patient-treatment.story.md --fail-on medium
@@ -67,8 +68,8 @@ boards and stories in the repo, before anyone designs modules or picks technolog
 8. **Go in-depth** on the critical processes as soon as their high-level pass is done:
    Process Level ES (actor, command, read model, policy, external system per subprocess)
    and/or an in-depth domain story redrawn from scratch beside the coarse one.
-9. **Hand off.** Lanes and groups are candidate subdomains: continue with
-   `bounded-contexts`. Write the process list (with criticality) into the domain block.
+9. **Hand off.** Lanes and groups are candidate subdomains: continue with `bounded-contexts`.
+   Write the process list (with criticality) into the domain block.
 
 ## Artifacts (under `docs/architecture/domain/`)
 
@@ -80,8 +81,9 @@ boards and stories in the repo, before anyone designs modules or picks technolog
 | `<process>.story.md` | domain story (coarse or in-depth) |
 | `context-map.json` | the single `domain` block; this skill fills `processes` only |
 
-Create `context-map.json` if absent, using the §D `domain` shape (the other lists stay empty
-until `bounded-contexts` fills them; never put a second `domain` block in another file):
+Create `context-map.json` if absent, using the `domain` block shape from the artifact
+contract (the other lists stay empty until `bounded-contexts` fills them; never put a second
+`domain` block in another file):
 
 ```json
 {

@@ -70,7 +70,7 @@ def test_modular_monolith_pyramid_has_no_findings(make_repo: Callable[..., Path]
     assert review["findings"] == ()
 
 
-def test_legacy_smoke_suite_is_inverted(git_repo: Callable[..., Path]) -> None:
+def test_legacy_smoke_suite_is_too_small_to_judge(git_repo: Callable[..., Path]) -> None:
     root = git_repo(
         {
             "requirements.txt": "flask\npsycopg2\n",
@@ -84,11 +84,11 @@ def test_legacy_smoke_suite_is_inverted(git_repo: Callable[..., Path]) -> None:
     [spec] = load_analyzers(["tests_shape"])
     result = spec(snap, load_config(root), Context(now=NOW, git=make_runner(root)))
     [finding] = result.findings
+    # Two cases are too few to call the suite inverted: an INFO note on the missing layers.
     assert (finding.rule_id, finding.category, finding.severity.value) == (
-        "TST-INVERTED", "inverted-test-pyramid", "medium",
+        "TST-NONE", "missing-tests", "info",
     )  # fmt: skip
-    assert finding.location is not None
-    assert finding.location.path == "tests/test_app.py"
+    assert finding.message.startswith("Too few tests to judge the test shape: 2 E2E")
     assert result.metrics["shape"] == "insufficient-data"
 
 
@@ -119,7 +119,7 @@ def test_distributed_services_report_the_untested_service(
 SAMPLES = [
     ("modmonolith-py", {"unit": 38, "integration": 17, "e2e": 2, "other": 0}, "pyramid", []),
     ("legacy-bbom-py", {"unit": 0, "integration": 0, "e2e": 2, "other": 0}, "insufficient-data",
-     ["TST-INVERTED"]),
+     ["TST-NONE"]),
     ("distributed-monolith-ts", {"unit": 7, "integration": 0, "e2e": 0, "other": 0},
      "insufficient-data", ["TST-NONE"]),
 ]  # fmt: skip
