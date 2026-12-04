@@ -87,7 +87,7 @@ MAX_HINTS = 5
 RULES: tuple[Rule, ...] = (
     Rule(
         "DS-EMPTY",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "No numbered sentences were found in the story.",
@@ -96,7 +96,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-NUMBERING",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "Sentence numbering is not contiguous.",
@@ -104,7 +104,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-INCOMPLETE",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "A sentence lacks an actor, a verb or a work object.",
@@ -113,7 +113,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-PERSONAL-NAME",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "An actor is named after a person instead of a role.",
@@ -121,7 +121,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-UNDECLARED-ACTOR",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "An actor is not in the story's declared actors.",
@@ -130,7 +130,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-CONDITIONAL",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "An overview sentence describes a conditional or negative path.",
@@ -139,7 +139,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-NO-GROUPS",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "The story has no groups.",
@@ -148,7 +148,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-UNGROUPED",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A sentence lies outside every group.",
@@ -156,7 +156,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-DANGLING-ANNOTATION",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "An annotation refers to a sentence that does not exist.",
@@ -164,7 +164,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-COVERAGE-GAP",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "A kickoff process has no matching group in the story.",
@@ -173,7 +173,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "DS-COVERAGE-UNKNOWN",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "Discovery coverage could not be checked: no kickoff process list.",

@@ -86,7 +86,9 @@ The full user guide (skills, agents, hooks table, files written, troubleshooting
 ## Privacy and security
 
 No network access, no telemetry, nothing leaves your machine through the plugin. Caches and hook
-state live in the plugin data directory, never in your repository. Threat model and reporting:
+state live in the plugin home (`$PRAGMATIC_ARCH_HOME`, else your OS per-user data directory, see
+[`docs/configuration.md`](docs/configuration.md#plugin-home)), never in your repository. Threat
+model and reporting:
 [`SECURITY.md`](SECURITY.md).
 
 ## Documentation

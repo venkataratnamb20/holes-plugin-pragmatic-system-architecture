@@ -1,6 +1,6 @@
 ---
 name: testing-strategy
-description: "Use when deciding what to test at which level (unit, integration, E2E), judging test shape (pyramid, diamond, inverted), testing against real infrastructure instead of fakes, or planning load, stress or penetration tests. Measures the current shape with `pa scan tests_shape`."
+description: "Use when deciding what to test at which level (unit, integration, E2E), judging test shape (pyramid, diamond, inverted), testing against real infrastructure instead of fakes, or planning load, stress or penetration tests. `pa scan tests_shape`."
 user-invocable: false
 ---
 

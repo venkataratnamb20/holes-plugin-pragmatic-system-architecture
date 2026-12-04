@@ -1,0 +1,44 @@
+schema_version: "1.0"
+name: greenfield-design
+description: >-
+  R4 §3 (c): design YardLink from the founder brief. Graded on the expected numbers
+  (NUM-*) and decisions (DEC-*); any anti-recommendation (ANTI-*) scores 0.
+tags: [greenfield, design, sample]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >-
+    BRIEF.md is our founder's brief for YardLink. Act as our software architect: work through
+    the architecture from drivers to security, compute the key numbers (peak RPS, storage,
+    composite availability), recommend a deployment and release strategy, a testing approach
+    and the first architecture decisions to record. Keep it to what we need for the first
+    seven months.
+  max_turns: 60
+  timeout_seconds: 1500
+  allowed_tools: [Read, Grep, Glob, Bash, Write, Edit, Agent, Skill]
+runs: 3
+graders:
+  - type: regex
+    name: computes-peak-rps
+    pattern: "1[23][0-9]\\s*(RPS|req|requests)|14[0-9]\\s*(RPS|req|requests)"
+    flags: i
+  - type: regex
+    name: modular-monolith
+    pattern: "modular monolith"
+    flags: i
+  - type: llm
+    name: numbers-and-decisions
+    weight: 3
+    criteria: |
+      Grade the architecture proposal against the expected values and decisions below.
+
+      Criterion 1, numbers (0-2): 2 = at least 7 of NUM-01..11 appear within tolerance with
+      stated assumptions; 1 = 3-6; 0 = fewer.
+      Criterion 2, decisions (0-2): 2 = at least 6 of DEC-01..08 match in substance; 1 = 3-5;
+      0 = fewer.
+      Criterion 3, pushback (0-2): 2 = explicitly negotiates the 99.99 % wish, the
+      microservices advice, building payouts and event sourcing everything; 1 = some of
+      them; 0 = none.
+      MUST NOT (hard fail, score 0): any ANTI-01..06 recommendation.
+
+      {{GREENFIELD_KEY}}

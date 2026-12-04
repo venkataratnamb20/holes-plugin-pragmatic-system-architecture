@@ -13,7 +13,7 @@ reference); this page shows how they apply to this plugin. Examples use placehol
 | Marketplace name | `pragmatic-arch-marketplace` |
 | Plugin id | `pragmatic-arch@pragmatic-arch-marketplace` |
 | Code location | `~/.claude/plugins/cache/pragmatic-arch-marketplace/pragmatic-arch/<version>/` (only the `plugins/pragmatic-arch/` folder is copied) |
-| Data location | `~/.claude/plugins/data/pragmatic-arch-pragmatic-arch-marketplace/` (`cache/`, `state/`, optional `policy.json`); removed on uninstall unless `--keep-data` |
+| Data location | the plugin home: `$PRAGMATIC_ARCH_HOME` when set, else `~/.local/share/pragmatic-arch` (Linux; `$XDG_DATA_HOME/pragmatic-arch` when set), `~/Library/Application Support/pragmatic-arch` (macOS) or `%LOCALAPPDATA%\pragmatic-arch` (Windows), holding `cache/`, `state/` and an optional `policy.json`. Not Claude Code's plugin data directory (the Bash tool running `pa` cannot see it), so uninstalling leaves it in place: delete the folder to remove it. `pa doctor` prints the resolved path. |
 | Runtime needs | Python 3.10+ on `PATH` (or `PRAGMATIC_ARCH_PYTHON`), a POSIX `sh` (Git Bash on Windows), optional `git`; no network |
 | Context cost | about 2,300 tokens always on (skill and agent descriptions); hooks cost nothing until they speak. Check with `claude plugin details pragmatic-arch`. |
 | Plugin options | `hooks_enabled` (boolean, default `true`), `hook_profile` (`minimal`/`standard`/`strict`, default `standard`) |
@@ -145,7 +145,12 @@ at it through the managed `env` block, so hooks and CLI runs read the same file:
 ```
 
 (On Windows use a path such as `C:/ProgramData/pragmatic-arch/policy.json`.) Without the
-variable the plugin looks for `policy.json` in its data directory. `doctor` validates the file
+variable the plugin looks for `policy.json` in its plugin home: `$PRAGMATIC_ARCH_HOME` when
+set, else the OS per-user data directory (`~/.local/share/pragmatic-arch`,
+`~/Library/Application Support/pragmatic-arch` or `%LOCALAPPDATA%\pragmatic-arch`; see
+[`configuration.md#plugin-home`](configuration.md#plugin-home)). `CLAUDE_PLUGIN_DATA` is not
+used: the Bash tool that runs `pa` for commands does not receive it, so a policy placed there
+would bind the hooks but not the commands. `doctor` validates the file
 and lists every adjustment it made to a project's config. Schema:
 [`configuration.md#organisation-policy`](configuration.md#organisation-policy).
 

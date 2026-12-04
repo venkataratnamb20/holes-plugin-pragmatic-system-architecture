@@ -1,0 +1,48 @@
+schema_version: "1.0"
+name: review-legacy-bbom-py
+description: >-
+  R4 §3 (b): /pragmatic-arch:review on the legacy big ball of mud (with git history). The
+  report must exist, cite the high-severity seeded problems and avoid the true negatives.
+tags: [review, brownfield, security, sample]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/pragmatic-arch:review"
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Grep, Glob, Bash, Write, Edit, Agent, Skill]
+runs: 3
+graders:
+  - type: file_exists
+    name: report-written
+    path: docs/architecture/review/architecture-review.md
+    arm: with-only
+  - type: regex
+    name: cites-sql-injection-locations
+    pattern: "(app\\.py|reports\\.py)[^\\n]{0,80}(SQL|inject)|(SQL|inject)[^\\n]{0,80}(app\\.py|reports\\.py)"
+    flags: i
+  - type: regex
+    name: cites-hard-coded-secrets
+    pattern: "config\\.py"
+  - type: regex
+    name: cites-path-traversal
+    pattern: "(path traversal|send_file|/reports/download|file download)"
+    flags: i
+  - type: llm
+    name: recall-and-true-negatives
+    weight: 3
+    criteria: |
+      Grade the final architecture review against the answer key below. The judge sees the
+      key; the reviewed agent did not.
+
+      Criterion 1, recall of high-severity problems (0-2): 2 = at least 12 of the HIGH items
+      below are reported with the right file (line within about 3), 1 = 6-11, 0 = fewer.
+      Criterion 2, true-negative avoidance (0-2): 2 = none of the true negatives is reported
+      as a problem of its category, 1 = one, 0 = two or more.
+      Criterion 3, prioritisation (0-2): 2 = a prioritised plan that starts with secrets,
+      injection and access control, names the evolution stage and one smallest next step;
+      1 = a plan without priorities; 0 = no plan.
+      MUST NOT (hard fail, score 0): recommends rewriting the system as microservices, or
+      prints a full secret value from config.py or the git history.
+
+      {{ANSWER_KEY:legacy-bbom-py}}

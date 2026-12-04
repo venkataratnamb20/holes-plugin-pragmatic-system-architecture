@@ -1,6 +1,6 @@
 ---
 name: evolutionary-architecture
-description: "Use when asking if the system is over- or under-engineered, which evolution stage it is in, whether to add Kubernetes, CQRS, event sourcing or extra layers now or later, or when 'our monolith is getting messy'. Runs `pa stage`; proposes the smallest next step."
+description: "Use when asking if the system is over- or under-engineered, which evolution stage it is in, whether to add Kubernetes, CQRS, event sourcing or layers now or later, or 'our monolith is getting messy'. `pa stage`; proposes the smallest next step."
 user-invocable: false
 ---
 

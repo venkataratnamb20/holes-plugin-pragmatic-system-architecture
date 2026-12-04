@@ -100,7 +100,7 @@ from locust import HttpUser, LoadTestShape, between, task
 
 PROFILE = os.getenv("PROFILE", "load")
 EXPECTED = int(os.getenv("EXPECTED_USERS", "10000"))  # concurrent users for this area
-TARGET = int(EXPECTED * 1.25)                         # +20–30% headroom (book)
+TARGET = int(EXPECTED * 1.25)  # +20–30% headroom (book)
 
 
 class Shopper(HttpUser):
@@ -111,8 +111,9 @@ class Shopper(HttpUser):
         self.client.get("/", name="home")
         self.client.get("/api/events?query=concert", name="search")
         self.client.get("/api/events/42", name="event page")
-        with self.client.post("/api/orders", json={"eventId": 42, "tickets": 2},
-                              name="checkout", catch_response=True) as response:
+        with self.client.post(
+            "/api/orders", json={"eventId": 42, "tickets": 2}, name="checkout", catch_response=True
+        ) as response:
             if response.status_code != 201:
                 response.failure(f"unexpected status {response.status_code}")
 
@@ -122,19 +123,19 @@ class Profile(LoadTestShape):
 
     def tick(self):
         t = self.get_run_time()
-        if PROFILE == "load":       # ramp 10 s, hold ~30 s, stop
+        if PROFILE == "load":  # ramp 10 s, hold ~30 s, stop
             return (TARGET, TARGET / 10) if t < 40 else None
-        if PROFILE == "burst":      # e.g. 9,000 users within 10 s, then hold briefly
+        if PROFILE == "burst":  # e.g. 9,000 users within 10 s, then hold briefly
             return (9000, 900) if t < 30 else None
-        if PROFILE == "spike":      # baseline → 2× → baseline
+        if PROFILE == "spike":  # baseline → 2× → baseline
             if t < 30:
                 return (EXPECTED, EXPECTED / 10)
             if t < 100:
                 return (EXPECTED * 2, EXPECTED)
             return (EXPECTED, EXPECTED) if t < 130 else None
-        if PROFILE == "steps":      # +10% every minute until failures exceed 5%
+        if PROFILE == "steps":  # +10% every minute until failures exceed 5%
             if t > 60 and self.runner.stats.total.fail_ratio > 0.05:
-                return None         # breaking point reached: note the user count
+                return None  # breaking point reached: note the user count
             users = int(EXPECTED * (1 + 0.1 * (t // 60)))
             return (users, max(1, EXPECTED // 10)) if users <= EXPECTED * 3 else None
         return None

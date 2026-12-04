@@ -15,7 +15,7 @@ from pragmatic_arch.hooks import state as st
 
 
 def _env(tmp_path: Path) -> dict[str, str]:
-    return {"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")}
+    return {"PRAGMATIC_ARCH_HOME": str(tmp_path / "data")}
 
 
 def test_session_key_is_a_short_sha256() -> None:

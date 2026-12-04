@@ -1,6 +1,6 @@
 ---
 name: environment-scout
-description: Use in the background during the environment interview on an existing repo. Read-only scan that drafts the environment profile: IaC, CI, cloud SDKs, observability, languages, deployables, authors per language; all marked draft.
+description: "Use in the background during the environment interview on an existing repo. Read-only scan drafting the environment profile (IaC, CI, cloud SDKs, observability, languages, deployables, authors per language), all marked draft."
 tools: Read, Grep, Glob, Bash
 model: inherit
 skills:

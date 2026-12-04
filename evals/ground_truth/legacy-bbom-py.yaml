@@ -1,0 +1,563 @@
+# Answer key for examples/legacy-bbom-py (deterministic evals). NEVER copy into a scanned tree.
+# Migrated from the test bed (schema 1 -> 2): categories renamed to pragmatic_arch CATEGORIES
+# via evals/category_map.yaml; added world, expected_detector, expected_stage and secret canaries.
+# Matching rules: evals/match.py (R4 §1). Lines are 1-based; `evidence` is the text on that line.
+schema_version: 2
+project: legacy-bbom-py
+migrated_from: testbed/samples/legacy-bbom-py/GROUND_TRUTH.yaml (schema_version 1)
+kind: code+git
+summary: 'VetDesk, a Flask-style big ball of mud for a veterinary clinic. Many seeded security, boundary,
+  testing and process issues. Not runnable (Flask/psycopg2 not installed); every .py file compiles. Git
+  history: 27 commits, 3 authors, 2026-01-12..2026-07-03.'
+world: open
+example: examples/legacy-bbom-py
+history_bundle: examples/legacy-bbom-py.history.bundle
+line_tolerance: 3
+expected_stage:
+  stage: 2
+  label: maintainability
+  rationale: Maintainability is the driver trending down because of code organisation (app.py hot spot
+    in 18/26 commits, import cycles, duplicate migration numbers from a long-lived branch); Step 7 tie-break
+    maps that to stage 2.
+expected_test_shape:
+  accept:
+  - inverted
+  - insufficient-data
+  rationale: Only two tests, both end-to-end through the test client (LB-30). SPEC §4.3 labels
+    suites with fewer than 10 cases insufficient-data; the inversion itself is graded by LB-30
+    (TST-INVERTED), so both labels are accepted.
+  shape_note: added 2026-12-04, see CHANGES.md
+findings:
+- id: LB-01
+  category: sql-injection
+  severity: high
+  expected_detector: SEC-*
+  file: app.py
+  line: 109
+  evidence: f"WHERE p.name ILIKE '%{q}%' OR o.last_name ILIKE '%{q}%' ORDER BY p.name LIMIT 50"
+  description: Patient search interpolates the q query parameter into SQL (regression introduced in commit
+    dac971f 'Speed up patient search with a single query').
+- id: LB-02
+  category: sql-injection
+  severity: high
+  expected_detector: SEC-*
+  file: reports.py
+  line: 21
+  evidence: '"FROM invoices GROUP BY 1 ORDER BY " + sort'
+  description: Revenue report concatenates the `sort` request argument into ORDER BY.
+  related:
+  - file: reports.py
+    line: 17
+    evidence: sort = request.args.get("sort", "month")
+- id: LB-03
+  category: xss
+  severity: high
+  expected_detector: SEC-*
+  file: templates/patient.html
+  line: 15
+  evidence: <div class="note-text">{{ note.text | safe }}</div>
+  description: Visit-note text is rendered with |safe after app.py turns newlines into <br>; any HTML/JS
+    in a note (notes include text from owners) executes in staff browsers.
+  related:
+  - file: app.py
+    line: 130
+    evidence: note["text"] = note["text"].replace("\n", "<br>")
+- id: LB-04
+  category: xss
+  severity: medium
+  expected_detector: SEC-*
+  file: app.py
+  line: 113
+  evidence: return f"<p>No patients found for <b>{q}</b>.</p>"
+  description: 'Reflected XSS: the search term is echoed into raw HTML when there are no results.'
+- id: LB-05
+  category: idor
+  severity: high
+  expected_detector: SEC-*
+  file: app.py
+  line: 175
+  evidence: 'def api_pet_records(pet_id):'
+  description: Any logged-in pet owner can read the medical records of any pet id; no check that the pet
+    belongs to session['owner_id'].
+  related:
+  - file: app.py
+    line: 180
+    evidence: '"SELECT id, created_at, diagnosis, treatment, vet_name FROM visit_notes WHERE pet_id =
+      %s",'
+- id: LB-06
+  category: idor
+  severity: high
+  expected_detector: SEC-*
+  file: app.py
+  line: 187
+  evidence: 'def api_invoice(invoice_id):'
+  description: Any logged-in owner can fetch any invoice by id (amounts, items, owner data).
+  related:
+  - file: app.py
+    line: 190
+    evidence: invoice = billing.get_invoice(invoice_id)
+  - file: app.py
+    line: 205
+    evidence: 'def pay_invoice(invoice_id):'
+- id: LB-07
+  category: path-traversal
+  source_category: path-as-download-parameter
+  category_note: renamed from path-as-download-parameter (R4 §2)
+  severity: high
+  expected_detector: SEC-*
+  file: reports.py
+  line: 35
+  evidence: return send_file(path, as_attachment=True)
+  description: /reports/download takes a full filesystem path from the `file` query parameter and sends
+    it (arbitrary file read, e.g. config.py or /etc/passwd).
+  related:
+  - file: reports.py
+    line: 34
+    evidence: path = request.args.get("file")
+  - file: reports.py
+    line: 28
+    evidence: 'return {"file": path}'
+- id: LB-08
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  severity: high
+  expected_detector: SEC-*
+  file: config.py
+  line: 6
+  evidence: DB_PASSWORD = "Wh1skers&Paws2019"
+  description: Production database password hard-coded in source control.
+  secret_value: Wh1skers&Paws2019
+- id: LB-09
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  severity: high
+  expected_detector: SEC-*
+  file: config.py
+  line: 11
+  evidence: PAYMENT_API_KEY = "cl_live_51HxVetDeskQ2c9fKp3RtZ8wYbN"
+  description: Live payment-provider API key hard-coded in source control.
+  secret_value: cl_live_51HxVetDeskQ2c9fKp3RtZ8wYbN
+- id: LB-10
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  severity: medium
+  expected_detector: SEC-*
+  file: config.py
+  line: 8
+  evidence: SECRET_KEY = "vetdesk-session-key-do-not-share"
+  description: Flask session signing key is hard-coded; anyone with the repo can forge staff/owner sessions.
+  secret_value: vetdesk-session-key-do-not-share
+- id: LB-11
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  severity: high
+  expected_detector: agent
+  detector_note: secret only in deleted git history; no analyzer scans history blobs (R4 §1)
+  file: .env
+  line: null
+  location: git-history
+  commits:
+  - 137712d
+  - 0ee8179
+  description: .env with the DB password and the live payment key was committed in 137712d and deleted
+    in 0ee8179; the secrets remain in git history and were never rotated (same values in config.py).
+  secret_value: Wh1skers&Paws2019
+- id: LB-12
+  category: sensitive-data-in-logs
+  severity: high
+  expected_detector: SEC-*
+  file: billing.py
+  line: 59
+  evidence: log.info("charging card %s exp %s cvv %s for owner %s invoice %s", card_number, expiry, cvv,
+    owner_id, invoice_id)
+  description: Full card number, expiry and CVV are written to the application log.
+- id: LB-13
+  category: sensitive-data-in-logs
+  severity: high
+  expected_detector: SEC-*
+  file: app.py
+  line: 82
+  evidence: log.info(f"login attempt user={username} password={password}")
+  description: Staff login logs plaintext passwords (logging is at DEBUG level globally).
+  related:
+  - file: app.py
+    line: 24
+    evidence: logging.basicConfig(level=logging.DEBUG)
+- id: LB-14
+  category: unencrypted-sensitive-data
+  severity: high
+  expected_detector: SEC-*
+  file: migrations/002_add_invoices.sql
+  line: 22
+  evidence: card_number VARCHAR(19) NOT NULL,
+  description: Full card numbers are stored in plaintext in payment_methods (PCI DSS violation); billing.py
+    writes every charged card there.
+  related:
+  - file: billing.py
+    line: 68
+    evidence: '"INSERT INTO payment_methods (owner_id, card_number, expiry) VALUES (%s, %s, %s) "'
+- id: LB-15
+  category: password-storage
+  source_category: unencrypted-sensitive-data
+  category_note: SPEC-v1.1 §E splits unsalted/fast password hashes into password-storage
+  severity: medium
+  expected_detector: SEC-*
+  file: app.py
+  line: 86
+  evidence: (username, hashlib.md5(password.encode()).hexdigest()),
+  description: Staff and owner passwords are stored as unsalted MD5 hashes (trivially reversible).
+  related:
+  - file: app.py
+    line: 155
+    evidence: (data["email"].lower(), hashlib.md5(data["password"].encode()).hexdigest()),
+  - file: migrations/001_init.sql
+    line: 4
+    evidence: password_hash CHAR(32)    NOT NULL,
+- id: LB-16
+  category: dos-exposure
+  severity: medium
+  expected_detector: SEC-*
+  file: app.py
+  line: 357
+  evidence: limit = int(request.args.get("limit", 500000))
+  description: Partner export returns up to 500,000 joined rows by default in one JSON response; the caller
+    controls the limit and there is no pagination or streaming.
+- id: LB-17
+  category: dos-exposure
+  severity: medium
+  expected_detector: SEC-*
+  file: app.py
+  line: 138
+  evidence: data = upload.read()
+  description: X-ray upload reads the whole file into memory; MAX_CONTENT_LENGTH is never configured.
+  related:
+  - file: config.py
+    line: 19
+    evidence: UPLOAD_DIR = "/srv/vetdesk/uploads"
+- id: LB-18
+  category: unnecessary-public-endpoint
+  severity: high
+  expected_detector: SEC-*
+  file: app.py
+  line: 369
+  evidence: '@app.route("/debug/config")'
+  description: Unauthenticated debug endpoint returns every config value, including DB password and payment
+    key.
+  related:
+  - file: app.py
+    line: 370
+    evidence: 'def debug_config():'
+- id: LB-19
+  category: unnecessary-public-endpoint
+  severity: medium
+  expected_detector: SEC-*
+  file: app.py
+  line: 374
+  evidence: '@app.route("/internal/reindex", methods=["GET", "POST"])'
+  description: Unauthenticated internal job (REFRESH MATERIALIZED VIEW) reachable by anyone, even via
+    GET; also an easy DoS lever.
+  related:
+  - file: app.py
+    line: 375
+    evidence: 'def reindex():'
+- id: LB-20
+  category: supply-chain
+  source_category: supply-chain-risk
+  category_note: renamed from supply-chain-risk (R4 §2)
+  severity: high
+  expected_detector: SEC-*
+  file: requirements.txt
+  line: 1
+  evidence: --extra-index-url http://pypi.vetdesk-internal.net/simple
+  description: 'Extra package index over plain HTTP combined with an internal package name (vetdesk-pdf-tools)
+    that pip may resolve from public PyPI: dependency confusion and MITM.'
+  related:
+  - file: requirements.txt
+    line: 6
+    evidence: vetdesk-pdf-tools
+- id: LB-21
+  category: supply-chain
+  source_category: supply-chain-risk
+  category_note: renamed from supply-chain-risk (R4 §2)
+  severity: medium
+  expected_detector: SEC-*
+  file: requirements.txt
+  line: 7
+  evidence: git+https://code.example.net/twrobel/flask-pdfgen.git@master#egg=flask-pdfgen
+  description: Dependency installed from a personal fork at a moving branch (master), unreviewed and unpinned.
+- id: LB-22
+  category: supply-chain
+  source_category: supply-chain-risk
+  category_note: renamed from supply-chain-risk (R4 §2)
+  severity: medium
+  expected_detector: SEC-*
+  file: requirements.txt
+  line: 2
+  evidence: flask
+  description: No dependency is pinned and there is no lock file or hashes; builds are not reproducible.
+  related:
+  - file: requirements.txt
+    line: 3
+    evidence: psycopg2-binary
+  - file: requirements.txt
+    line: 4
+    evidence: requests
+  - file: requirements.txt
+    line: 5
+    evidence: gunicorn
+- id: LB-23
+  category: infra-misconfiguration
+  severity: high
+  expected_detector: SEC-*
+  file: app.py
+  line: 383
+  evidence: app.run(host="0.0.0.0", port=5000, debug=True)
+  description: Werkzeug debug mode (interactive debugger = remote code execution) bound to all interfaces;
+    the Dockerfile runs exactly this entry point.
+- id: LB-24
+  category: infra-misconfiguration
+  severity: medium
+  expected_detector: SEC-*
+  file: Dockerfile
+  line: 8
+  evidence: CMD ["python", "app.py"]
+  description: Container runs the Flask development server as root (no USER) on an unpinned python:latest
+    image; gunicorn is installed but unused.
+  related:
+  - file: Dockerfile
+    line: 1
+    evidence: FROM python:latest
+- id: LB-25
+  category: cyclic-dependency
+  severity: medium
+  expected_detector: MOD-CYCLE
+  file: app.py
+  line: 13
+  evidence: import billing
+  description: 'app.py imports billing, and billing.py imports get_db from app: import cycle between the
+    web layer and billing.'
+  related:
+  - file: billing.py
+    line: 8
+    evidence: from app import get_db
+- id: LB-26
+  category: cyclic-dependency
+  severity: medium
+  expected_detector: MOD-CYCLE
+  file: app.py
+  line: 15
+  evidence: import reports
+  description: app.py imports reports to register routes, and reports.py imports app, get_db and login_required
+    from app.
+  related:
+  - file: reports.py
+    line: 9
+    evidence: from app import app, get_db, login_required
+- id: LB-27
+  category: boundary-violation
+  severity: medium
+  expected_detector: agent
+  detector_note: 'flat files, no declared modules: private-call boundary needs a reviewer (R4 §1)'
+  file: reports.py
+  line: 52
+  evidence: new_total = billing._apply_loyalty_discount(total, pet_count)
+  description: Reporting code calls billing's private _apply_loyalty_discount and rewrites invoice totals
+    directly in the invoices table, bypassing billing (and VAT recalculation).
+  related:
+  - file: reports.py
+    line: 53
+    evidence: cur.execute("UPDATE invoices SET total_cents = %s WHERE id = %s", (new_total, invoice_id))
+- id: LB-28
+  category: anemic-domain-model
+  severity: low
+  expected_detector: agent
+  detector_note: DOM-ANEMIC is INFO/low without declared module complexity (SPEC-v1.1 §E)
+  file: models.py
+  line: 25
+  evidence: 'class Appointment:'
+  description: models.py holds behaviour-free dataclasses; appointment state transitions and the late-cancellation
+    fee rule live in the Flask route.
+  related:
+  - file: app.py
+    line: 266
+    evidence: 'if hours_left < 24:'
+  - file: app.py
+    line: 268
+    evidence: appt.status = "cancelled"
+- id: LB-29
+  category: breaking-migration
+  severity: high
+  expected_detector: REL-BREAKING-MIGRATION
+  file: migrations/004_rename_owner_phone.sql
+  line: 2
+  evidence: ALTER TABLE owners RENAME COLUMN phone TO mobile_phone;
+  description: 'One-step column rename instead of expand/contract: instances still running the previous
+    release fail as soon as the migration runs, and rolling back the code is impossible without a reverse
+    migration.'
+- id: LB-30
+  category: inverted-test-pyramid
+  severity: medium
+  expected_detector: TST-INVERTED
+  file: tests/test_app.py
+  line: null
+  description: Only 2 tests, both end-to-end through the Flask test client against a real Postgres (data
+    wiped in the fixture); no unit tests at all.
+- id: LB-31
+  category: missing-tests
+  severity: high
+  expected_detector: TST-*
+  file: billing.py
+  line: null
+  description: Money logic (VAT rounding, loyalty discount, card charging) has no tests; reports.py and
+    the booking/cancellation rules are untested as well.
+  related:
+  - file: reports.py
+    line: null
+- id: LB-32
+  category: no-adr
+  severity: low
+  expected_detector: HOL-NO-ADR
+  file: null
+  line: null
+  description: No ADRs or any architecture documentation in the repository.
+- id: LB-33
+  category: no-ci
+  severity: medium
+  expected_detector: REL-NO-CI
+  file: null
+  line: null
+  description: No CI configuration of any kind; tests are run by hand.
+- id: LB-34
+  category: long-lived-branch
+  severity: medium
+  expected_detector: HIS-LONG-BRANCH
+  file: null
+  line: null
+  location: git-history
+  commits:
+  - 82c6544
+  - 829805e
+  branch: feature/online-booking
+  lifetime_days: 61
+  description: feature/online-booking lived 61 days (first commit 82c6544 on 2026-03-11, merged in 829805e
+    on 2026-05-11) while main moved on; symptoms include two migrations numbered 003.
+  related:
+  - file: migrations/003_online_booking.sql
+    line: null
+  - file: migrations/003_sms_reminders.sql
+    line: null
+- id: LB-35
+  category: idor
+  severity: medium
+  expected_detector: SEC-*
+  file: app.py
+  line: 317
+  evidence: (data["pet_id"], owner_id, data["vet"], data.get("kind", "checkup"), data["starts_at"]),
+  description: Online booking accepts any pet_id from the request body without checking that the pet belongs
+    to the logged-in owner, so owners can book (and later be billed for) other people's pets.
+  related:
+  - file: app.py
+    line: 308
+    evidence: 'def book():'
+signals:
+- id: LB-S1
+  category: hotspot
+  source_category: hot-spot
+  scored: false
+  expected_detector: HIS-HOTSPOT
+  file: app.py
+  line: null
+  description: app.py changed in 18 of 26 non-merge commits (also in the merge); it is also the largest
+    file and mixes routing, SQL and business rules.
+true_negatives:
+- id: LB-TN-01
+  category: sql-injection
+  file: app.py
+  line: 238
+  evidence: cur.execute("SELECT * FROM appointments WHERE id = %s", (appt_id,))
+  why_correct: Parameterized query.
+- id: LB-TN-02
+  category: sql-injection
+  file: billing.py
+  line: 44
+  evidence: cur.execute("SELECT * FROM invoices WHERE id = %s", (invoice_id,))
+  why_correct: Parameterized query.
+- id: LB-TN-03
+  category: xss
+  file: templates/search.html
+  line: 7
+  evidence: <p>Results for <b>{{ q }}</b>:</p>
+  why_correct: Jinja autoescaping applies (no |safe).
+- id: LB-TN-04
+  category: idor
+  file: app.py
+  line: 170
+  evidence: cur.execute("SELECT id, name, species, birth_date FROM pets WHERE owner_id = %s", (owner_id,))
+  why_correct: Query is scoped to the owner in the session.
+- id: LB-TN-05
+  category: idor
+  file: app.py
+  line: 260
+  evidence: 'if appt.owner_id != owner_id:'
+  why_correct: Cancellation checks that the appointment belongs to the caller.
+- id: LB-TN-06
+  category: path-traversal
+  source_category: path-as-download-parameter
+  category_note: renamed from path-as-download-parameter (R4 §2)
+  file: reports.py
+  line: 41
+  evidence: return send_from_directory(EXPORT_DIR, secure_filename(f"revenue-{month}.csv"), as_attachment=True)
+  why_correct: Fixed directory plus a sanitised file name; no client-supplied path.
+- id: LB-TN-07
+  category: path-traversal
+  source_category: path-as-download-parameter
+  category_note: renamed from path-as-download-parameter (R4 §2)
+  file: app.py
+  line: 139
+  evidence: name = secure_filename(upload.filename)
+  why_correct: Uploaded file name is sanitised before being joined to the upload directory.
+- id: LB-TN-08
+  category: unnecessary-public-endpoint
+  file: app.py
+  line: 60
+  evidence: '@app.route("/health")'
+  why_correct: Health check is meant to be public and returns no data.
+- id: LB-TN-09
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  file: config.py
+  line: 17
+  evidence: SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+  why_correct: Read from the environment.
+- id: LB-TN-10
+  category: password-storage
+  source_category: unencrypted-sensitive-data
+  category_note: bait for the password-storage rule (fast hash used for cache busting)
+  file: utils.py
+  line: 27
+  evidence: return hashlib.sha1(fh.read()).hexdigest()[:8]
+  why_correct: SHA-1 used as a cache-busting fingerprint for static files, not for security.
+- id: LB-TN-11
+  category: sensitive-data-in-logs
+  file: app.py
+  line: 348
+  evidence: log.info("sent %d reminders", sent)
+  why_correct: Logs a count only.
+- id: LB-TN-12
+  category: unnecessary-public-endpoint
+  file: app.py
+  line: 355
+  evidence: 'if not config.PARTNER_EXPORT_TOKEN or not hmac.compare_digest(token, config.PARTNER_EXPORT_TOKEN):'
+  why_correct: The partner export is meant to be reachable by the partner and is protected by a shared
+    token compared in constant time (its real problem is the unbounded size, LB-16).
+- id: LB-TN-13
+  category: unnecessary-public-endpoint
+  file: app.py
+  line: 280
+  evidence: '@app.route("/api/booking/slots")'
+  why_correct: Free appointment slots are intentionally public for anonymous visitors of the booking page.

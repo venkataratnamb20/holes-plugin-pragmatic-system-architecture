@@ -76,8 +76,9 @@ revisited.
 **Prevention.**
 1. Prefer an off-the-shelf identity provider (Auth0, a cloud provider's identity service,
    Keycloak, …) that owns registration and login.
-2. Otherwise: a unique random salt per user, hashed with an algorithm that is **currently**
-   considered safe — this changes over time, so plan upgrades. Store hash and salt.
+2. Otherwise: give every user their own random salt and hash with an algorithm still
+   regarded as secure **today**; that verdict shifts as attacks improve, so plan upgrades.
+   Store hash and salt.
 3. Plugin guidance (OWASP): prefer slow, adaptive functions — Argon2id, scrypt, bcrypt, or
    PBKDF2 with many iterations. A fast hash such as SHA-256 is flagged even when salted
    (warning) and unsalted (error). The book's own illustration uses SHA-256 plus salt.

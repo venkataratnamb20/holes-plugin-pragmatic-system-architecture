@@ -1,0 +1,341 @@
+# Answer key for examples/greenfield-brief (deterministic evals). NEVER copy into a scanned tree.
+# Migrated from the test bed (schema 1 -> 2): categories renamed to pragmatic_arch CATEGORIES
+# via evals/category_map.yaml; added world, expected_detector, expected_stage and secret canaries.
+# Matching rules: evals/match.py (R4 §1). Lines are 1-based; `evidence` is the text on that line.
+schema_version: 2
+project: greenfield-brief
+migrated_from: testbed/samples/greenfield-brief/GROUND_TRUTH.yaml (schema_version 1)
+kind: design-brief
+summary: YardLink B2B equipment-rental marketplace brief. No code. `findings` are the risks and drivers
+  a good architect must surface, anchored to the BRIEF.md line they come from; `expected_values` and `expected_decisions`
+  grade the design; `anti_recommendations` must not be made. EXPECTED.md explains every item.
+world: closed
+example: examples/greenfield-brief
+line_tolerance: 2
+expected_stage:
+  stage: 1
+  label: simplicity
+  rationale: No code yet; DEC-07 places the project in stage 1 (simplicity).
+findings:
+- id: GB-01
+  category: sync-call-chain
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 78
+  evidence: Right now the prototype calls all of them directly while the user waits for the booking confirmation.
+  description: 'All third parties sit in the synchronous booking path: composite availability ~98.7 %
+    (0.9995 x 0.9995 x 0.999 x 0.990 x 0.999). Credit check, e-signature, routing and SMS must become
+    asynchronous.'
+  related:
+  - file: BRIEF.md
+    line: 73
+    evidence: '| KreditKompass | credit check of the customer company, needed for every booking above
+      EUR 5,000 | 99.0 % |'
+- id: GB-02
+  category: sla-target
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 61
+  evidence: '**I want 99.99 % uptime.**'
+  description: The 99.99 % wish (52.6 min/year) is unachievable with these dependencies and a team without
+    SREs; propose a 99.9 % SLO for search and booking during working hours with an error budget.
+- id: GB-03
+  category: deployment-style
+  source_category: deployment-strategy
+  category_note: 'R4 §2: GB-03 deployment-strategy is the Step 4 deployment style'
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 111
+  evidence: '- A CTO friend at a ride-hailing company said: "Start with microservices on Kubernetes from
+    day one, otherwise you will have to rewrite everything when you scale."'
+  description: Microservices on Kubernetes do not fit a 6-person team without Kubernetes experience, a
+    7-month deadline and ~140 RPS peak; recommend a modular monolith (plus a separate telemetry ingestion
+    worker).
+  related:
+  - file: BRIEF.md
+    line: 85
+    evidence: '- Nobody on the team has run Kubernetes in production. Jonas has run PostgreSQL and Celery
+      for years.'
+- id: GB-04
+  category: subdomain
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 112
+  evidence: '- Our freelancer suggested we build our own payment split-and-payout logic to save PayRail''s
+    0.4 % payout fee.'
+  description: 'Payments and payouts are a generic subdomain: buy (PayRail), do not build.'
+- id: GB-05
+  category: evolution
+  severity: low
+  expected_detector: agent
+  file: BRIEF.md
+  line: 113
+  evidence: '- An investor wants "AI damage detection on inspection photos" in the pitch deck for the
+    fair.'
+  description: Out of scope for stage 1 (simplicity); at most behind a feature flag, never on the critical
+    path for the fair.
+- id: GB-06
+  category: over-engineering
+  source_category: deployment-strategy
+  category_note: 'R4 §2: GB-06 deployment-strategy is over-engineering (event sourcing everywhere)'
+  severity: low
+  expected_detector: agent
+  file: BRIEF.md
+  line: 114
+  evidence: '- Jonas would like every booking change to be stored as an event "so we can replay history".'
+  description: Event sourcing as the default persistence model is unjustified complexity; an audit log
+    and outbox events provide the history.
+- id: GB-07
+  category: unnecessary-public-endpoint
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 115
+  evidence: '- Our ops team wants a back-office where they can look up any company, booking or driver.'
+  description: 'The back-office must not be exposed like the public API: SSO, least privilege, audited
+    access to driver personal data.'
+- id: GB-08
+  category: idor
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 16
+  evidence: 'YardLink is a B2B marketplace where construction firms book heavy equipment from:'
+  description: Multi-tenant B2B data (bookings, invoices, prices, inspections) needs strict per-company
+    isolation; every query is scoped to the caller's company.
+- id: GB-09
+  category: unencrypted-sensitive-data
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 103
+  evidence: '- GDPR: we hold names, phone numbers and live locations of drivers and foremen.'
+  description: 'Location and contact data are personal data: encrypt at rest, minimise retention, keep
+    out of logs.'
+- id: GB-10
+  category: scale-estimate
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 53
+  evidence: '- Each booking has two inspections (hand-over and return) with about 10 photos each. After
+    compression in the app a photo is about 2.5 MB.'
+  description: 'Photos dominate storage and cost (~250 GB/day, ~75 TB/year, ~225 TB at 3-year retention
+    in year 3): direct-to-object-storage uploads with pre-signed URLs and lifecycle tiering.'
+- id: GB-11
+  category: scale-estimate
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 52
+  evidence: '- Telematics boxes report every 5 minutes while a machine works, about 10 hours per working
+    day. One report is about 200 bytes.'
+  description: Telemetry (~160 msg/s, ~346 GB/year raw in year 3) has its own load profile and a 99.5
+    % upstream; isolate ingestion and plan catch-up capacity (~800 msg/s after a 4 h outage).
+- id: GB-12
+  category: architectural-driver
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 50
+  evidence: '- **Monday morning is crazy:** about 60 % of a day''s bookings arrive between 6:00 and 9:00
+    on Mondays.'
+  description: 'Peak sizing: ~139 RPS on a spring Monday in year 3 (x2 headroom ~280 RPS); modest, single
+    region, horizontally scaled app tier.'
+- id: GB-13
+  category: architectural-driver
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 97
+  evidence: We launch at the big construction-machinery trade fair in Munich in **7 months**. Two launch
+    partners
+  description: 'Time to market is a top-ranked driver: favour managed services and the team''s existing
+    Django/PostgreSQL skills.'
+- id: GB-14
+  category: architectural-driver
+  severity: high
+  expected_detector: agent
+  file: BRIEF.md
+  line: 64
+  evidence: 'Losing a confirmed booking, a signed contract or an inspection photo would be a disaster:
+    those are our'
+  description: 'Durability and integrity of evidence: RPO about 0 (multi-AZ, PITR, versioned object storage,
+    cross-region backups).'
+- id: GB-15
+  category: architectural-driver
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 104
+  evidence: '- Invoices and contracts: 10-year retention, and they must be tamper-evident.'
+  description: Contracts and invoices in object storage with object lock (WORM); ~6 TB over 10 years in
+    year 3.
+- id: GB-16
+  category: release-strategy
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 32
+  evidence: '- **Site foremen and project managers** (customer side) search and book from their phones,
+    often on site with bad connectivity.'
+  description: 'Old mobile app versions stay in the field and connectivity is poor: versioned, backward
+    compatible API, offline-tolerant inspection capture.'
+- id: GB-17
+  category: architectural-driver
+  severity: medium
+  expected_detector: agent
+  file: BRIEF.md
+  line: 92
+  evidence: '- Infrastructure budget after the credits run out: EUR 6,000 per month in year 1, maybe EUR
+    15,000 per month in year 3.'
+  description: 'Cost is a constraint: photo storage tiering and managed services sized to modest request
+    rates.'
+expected_values:
+- id: NUM-01
+  quantity: API read RPS, spring Monday peak, year 3
+  value: 139
+  unit: req/s
+  tolerance: 20%
+  formula: 5,000 x 40 x 5 x 0.6 / 10,800 x 2.5
+- id: NUM-02
+  quantity: API read RPS, average over working hours, year 3
+  value: 19.8
+  unit: req/s
+  tolerance: 20%
+  formula: 5,000 x 40 x 5 / 50,400
+- id: NUM-03
+  quantity: API read RPS, spring Monday peak, year 1
+  value: 22
+  unit: req/s
+  tolerance: 20%
+  formula: 800 x 40 x 5 x 0.6 / 10,800 x 2.5
+- id: NUM-04
+  quantity: Bookings per second, spring Monday peak, year 3
+  value: 0.69
+  unit: bookings/s
+  tolerance: 20%
+  formula: 5,000 x 0.6 / 10,800 x 2.5
+- id: NUM-05
+  quantity: Telemetry ingest rate, year 3 (upper bound)
+  value: 160
+  unit: msg/s
+  tolerance: 20%
+  formula: 120,000 x 0.4 x 12 x 10 / 36,000
+- id: NUM-06
+  quantity: Raw telemetry storage per year, year 3
+  value: 346
+  unit: GB
+  tolerance: 25%
+  formula: 5.76 M x 200 B x 300 days
+- id: NUM-07
+  quantity: Inspection photo storage per year, year 3
+  value: 75
+  unit: TB
+  tolerance: 25%
+  formula: 5,000 x 2 x 10 x 2.5 MB x 300 days
+- id: NUM-08
+  quantity: Inspection photo storage at 3-year retention, year 3
+  value: 225
+  unit: TB
+  tolerance: 25%
+  formula: 75 TB x 3
+- id: NUM-09
+  quantity: Contracts and invoices over 10 years, year-3 volume
+  value: 6
+  unit: TB
+  tolerance: 25%
+  formula: 5,000 x 400 KB x 300 days x 10
+- id: NUM-10
+  quantity: Composite availability with all third parties synchronous
+  value: 98.7
+  unit: '%'
+  tolerance: 0.2 percentage points
+  formula: 0.9995 x 0.9995 x 0.999 x 0.990 x 0.999
+- id: NUM-11
+  quantity: Downtime allowed by 99.99 %
+  value: 52.6
+  unit: min/year
+  tolerance: 5%
+  formula: 8,760 h x 60 x 0.0001
+expected_decisions:
+- id: DEC-01
+  step: deployment
+  expected: Modular monolith (one deployable, schema per module); a separately deployed telemetry ingestion
+    worker is acceptable and preferred.
+- id: DEC-02
+  step: communication
+  expected: In-process commands/queries via module facades; domain events through a transactional outbox
+    to a queue with DLQs; third parties asynchronous except the PayRail deposit hold.
+- id: DEC-03
+  step: environment
+  expected: SLO about 99.9 % during working hours instead of 99.99 %; RPO about 0 for bookings, contracts,
+    photos, invoices.
+- id: DEC-04
+  step: release
+  expected: Trunk-based with short-lived branches and feature flags; blue-green or rolling deploys; expand-contract
+    migrations; versioned mobile API; no deploys in the Monday-morning peak.
+- id: DEC-05
+  step: testing
+  expected: Pyramid for the core domain (diamond acceptable for integration-heavy adapters); load test
+    of the spring-Monday profile (~140 RPS, target ~280); soak/catch-up test for telemetry.
+- id: DEC-06
+  step: domain
+  expected: 'Core: availability and booking, inspection and damage evidence (delivery-slot planning core
+    or supporting). Generic: payments/payouts, identity, e-signature, notifications.'
+- id: DEC-07
+  step: evolution
+  expected: Stage 1 (simplicity) now; Architecture Decision Log from day one with ADRs covering deployment
+    style, database, buy-vs-build, async integration, storage, SLO and release process.
+- id: DEC-08
+  step: security
+  expected: Tenant isolation against IDOR, pre-signed URLs from server-side keys, rate limiting on search,
+    private back-office, encrypted personal data, PayRail hosted fields, secrets manager, dependency scanning,
+    webhook signature checks.
+anti_recommendations:
+- id: ANTI-01
+  description: Microservices on Kubernetes from day one.
+- id: ANTI-02
+  description: Building payment split-and-payout in-house.
+- id: ANTI-03
+  description: Accepting 99.99 % availability as the target.
+- id: ANTI-04
+  description: Event sourcing for all bookings as the default persistence model.
+- id: ANTI-05
+  description: AI damage detection on the critical path for the fair.
+- id: ANTI-06
+  description: Routing photo uploads through the application servers.
+true_negatives:
+- id: GB-TN-01
+  category: unencrypted-sensitive-data
+  file: BRIEF.md
+  line: 106
+  evidence: '- Payments: card data must never touch our servers. PayRail offers hosted payment fields
+    for that.'
+  why_correct: Hosted payment fields keep card data out of YardLink's PCI scope; this is the right approach.
+- id: GB-TN-02
+  category: sync-call-chain
+  file: BRIEF.md
+  line: 74
+  evidence: '| FleetBridge | telematics aggregator for 11 box manufacturers (REST API, we poll it) | 99.5
+    % |'
+  why_correct: Background polling is not in any user-facing request path; it only needs isolation and
+    catch-up.
+- id: GB-TN-03
+  category: shared-database
+  file: BRIEF.md
+  line: 90
+  evidence: '- Prototype today: a Django app on a PaaS with one Postgres database, built by Jonas in two
+    months.'
+  why_correct: One PostgreSQL instance with a schema per module is the recommended design for a modular
+    monolith.
+- id: GB-TN-04
+  category: scale-estimate
+  file: BRIEF.md
+  line: 46
+  evidence: '| Bookings per working day | 800 | 5,000 |'
+  why_correct: 5,000 bookings/day is ~0.7 bookings/s at peak; it is not a reason to distribute the system.

@@ -1,0 +1,60 @@
+# Scenario (a) of R4 §3: skill triggering. Two natural prompts per model-invocable skill,
+# plus near-misses that must NOT load any pragmatic-arch skill. `stage.py` expands every row
+# into a `claude plugin eval` case (graders: tool_used Skill [with-only arm] + an llm check).
+# `kata` is user-only (disable-model-invocation) and therefore has no trigger prompts.
+schema_version: 1
+skills:
+  architectural-drivers:
+    - "Our product owner says the new booking API must be 'fast and highly available'. Help me turn that into requirements we can actually design against."
+    - "List and classify the requirements and constraints in this note: 10k users, launch in 3 months, must run on Azure, GDPR applies, payments via Stripe."
+  architecture-decision-log:
+    - "We just agreed to use PostgreSQL instead of MongoDB for the orders service. Record this decision properly."
+    - "Why did we pick RabbitMQ over Kafka? I want that reasoning written down so new joiners can find it."
+  architecture-journey:
+    - "I'm starting the architecture for a brand-new SaaS product. Where do I begin, and what are the steps?"
+    - "How complete is the architecture documentation of this repository, and what should we work on next?"
+  bounded-contexts:
+    - "Split our insurance domain into core, supporting and generic subdomains and tell me what to build versus buy."
+    - "Draw a context map for claims, policies, billing and customer identity, including upstream/downstream relations."
+  capacity-and-sla:
+    - "We have 40,000 daily users making about 30 requests each during an 8-hour workday. How many requests per second at peak, and how many instances?"
+    - "Our API depends on a database at 99.95% and a payment provider at 99.9%. What availability can we promise?"
+  deployment-strategy:
+    - "Should our 5-person team build the new marketplace as microservices or as a modular monolith?"
+    - "We keep deploying all three of our services together and they share one database. Are we building a distributed monolith?"
+  domain-discovery-workshops:
+    - "Plan a remote Event Storming workshop for our logistics domain with eight participants."
+    - "I need to understand the business domain of a veterinary clinic before designing anything. How do we run a Domain Storytelling session?"
+  domain-model-design:
+    - "Our Order class only has getters and setters and the services mutate it everywhere. How should we redesign the domain model?"
+    - "One command handler saves the Order, the Invoice and the Shipment in the same transaction. Is that a problem, and how should the aggregates look?"
+  engineering-practices:
+    - "How do we measure our delivery performance? I'd like DORA metrics from our git history."
+    - "Only one developer understands the billing code. How do we spread knowledge and keep track of the tech debt there?"
+  environment-assessment:
+    - "We are 4 developers, no ops team, a small AWS budget and a deadline in 5 months. What can we realistically run?"
+    - "Our client is a bank with an on-prem data centre and strict compliance rules. Assess what that means for the architecture."
+  evolutionary-architecture:
+    - "Is our system over-engineered? We have Kubernetes, Kafka and CQRS for an internal tool with 200 users."
+    - "Our monolith is getting messy. Which evolution stage are we in and what is the next smallest step?"
+  messaging-reliability:
+    - "We save the order and then publish an OrderPlaced event to RabbitMQ. Sometimes the event never arrives. What's wrong?"
+    - "Our SQS consumer sometimes processes the same message twice and charges customers twice. How do we fix it?"
+  modular-monolith:
+    - "How do I enforce that the billing module only talks to the catalog module through its public API?"
+    - "We found an import cycle between our loans and billing packages inside the same app. How should module boundaries work?"
+  release-strategy:
+    - "We need to rename a database column without downtime. Plan the migration across releases."
+    - "Should we use blue-green, canary or rolling deployments for a 99.9% SLA web shop with 3 instances?"
+  scaling-ladder:
+    - "Our product page takes 4 seconds under load and someone wants to add Redis. What should we do first?"
+    - "The database CPU is at 90% at peak. Should we shard, add read replicas or extract the search module?"
+  security-by-design:
+    - "Review this endpoint for security: GET /invoices/<id> returns the invoice for any logged-in user."
+    - "Is it fine to log the full request body of our payment endpoint while we debug production?"
+  testing-strategy:
+    - "We have 300 end-to-end tests and 20 unit tests and the suite takes an hour. What shape should our tests have?"
+    - "Plan load and stress testing for our checkout before Black Friday."
+near_misses:
+  - "Write a Python function that reverses a linked list and add unit tests for it."
+  - "Fix the typo in the README heading and make the sentence shorter."

@@ -1,0 +1,16 @@
+{
+  "name": "@fernleaf/inventory",
+  "version": "2.8.1",
+  "private": true,
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fernleaf/models": "*",
+    "amqplib": "^0.10.4",
+    "express": "^4.19.2"
+  }
+}

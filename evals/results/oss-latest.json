@@ -1,0 +1,288 @@
+{
+  "Vulnerable-Flask-App": {
+    "findings": 26,
+    "gates": {
+      "no_crash": true,
+      "runtime": true
+    },
+    "matched": {
+      "VF-01": "SEC-SQLI-001",
+      "VF-02": "SEC-OTHER-001",
+      "VF-03": "SEC-OTHER-002",
+      "VF-04": "SEC-SECRET-011",
+      "VF-05": "SEC-CRYPT-002",
+      "VF-07": "SEC-SUPPLY-010",
+      "VF-09": "TST-NONE",
+      "VF-12": "SEC-LOG-002",
+      "VF-13": "HOL-NO-ADR"
+    },
+    "missed_static": [],
+    "note": "",
+    "recall_all_counts": [
+      9,
+      12
+    ],
+    "recall_all_defects": 0.75,
+    "recall_static": 1.0,
+    "recall_static_counts": [
+      9,
+      9
+    ],
+    "reviews": [
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 0.64,
+        "scope": "",
+        "stderr": ""
+      }
+    ],
+    "sha": "b6a4f97afd466e83e1f60781494252dec1c37039",
+    "stages": [
+      {
+        "expected": 1,
+        "observed": 1,
+        "scope": ""
+      }
+    ],
+    "tn_hits": [],
+    "unadjudicated": 6
+  },
+  "eShop": {
+    "findings": 74,
+    "gates": {
+      "no_crash": true,
+      "runtime": true
+    },
+    "matched": {
+      "ES-03": "MSG-NO-DLQ",
+      "ES-06": "DB-CROSS-MODULE-QUERY",
+      "ES-15": "HOL-NO-ADR",
+      "ES-16": "SEC-OTHER-012"
+    },
+    "missed_static": [
+      "ES-01",
+      "ES-04",
+      "ES-08",
+      "ES-10"
+    ],
+    "note": "",
+    "recall_all_counts": [
+      4,
+      12
+    ],
+    "recall_all_defects": 0.333,
+    "recall_static": 0.429,
+    "recall_static_counts": [
+      3,
+      7
+    ],
+    "reviews": [
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 3.35,
+        "scope": "",
+        "stderr": ""
+      }
+    ],
+    "sha": "f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd",
+    "stages": [
+      {
+        "expected": 3,
+        "observed": 4,
+        "scope": ""
+      }
+    ],
+    "tn_hits": [],
+    "unadjudicated": 62
+  },
+  "evolutionary-architecture-by-example": {
+    "findings": 43,
+    "gates": {
+      "no_crash": true,
+      "runtime": true
+    },
+    "matched": {
+      "EA-04": "MSG-DUAL-WRITE",
+      "EA-05": "MSG-DUAL-WRITE",
+      "EA-07": "DB-SHARED-CONNECTION",
+      "EA-09": "MOD-INTERNAL-IMPORT",
+      "EA-11": "SEC-INFRA-016",
+      "EA-12": "SEC-INFRA-016"
+    },
+    "missed_static": [
+      "EA-03"
+    ],
+    "note": "",
+    "recall_all_counts": [
+      5,
+      15
+    ],
+    "recall_all_defects": 0.333,
+    "recall_static": 0.8,
+    "recall_static_counts": [
+      4,
+      5
+    ],
+    "reviews": [
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 1.92,
+        "scope": "",
+        "stderr": ""
+      },
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 0.55,
+        "scope": "Chapter-1-initial-architecture",
+        "stderr": ""
+      },
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 0.6,
+        "scope": "Chapter-2-modules-separation",
+        "stderr": ""
+      },
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 0.67,
+        "scope": "Chapter-3-microservice-extraction",
+        "stderr": ""
+      },
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 0.83,
+        "scope": "Chapter-4-applying-tactical-domain-driven-design",
+        "stderr": ""
+      }
+    ],
+    "sha": "441a7cd94d3acfbac7d210a95ea8e78429fc9f47",
+    "stages": [
+      {
+        "expected": 1,
+        "observed": 1,
+        "scope": "Chapter-1-initial-architecture"
+      },
+      {
+        "expected": 2,
+        "observed": 2,
+        "scope": "Chapter-2-modules-separation"
+      },
+      {
+        "expected": 3,
+        "observed": 2,
+        "scope": "Chapter-3-microservice-extraction"
+      },
+      {
+        "expected": 4,
+        "observed": 1,
+        "scope": "Chapter-4-applying-tactical-domain-driven-design"
+      }
+    ],
+    "tn_hits": [],
+    "unadjudicated": 13
+  },
+  "full-stack-fastapi-template": {
+    "findings": 56,
+    "gates": {
+      "no_crash": true,
+      "runtime": true
+    },
+    "matched": {
+      "FT-02": "SEC-SECRET-014",
+      "FT-04": "SEC-DOS-009",
+      "FT-10": "HOL-NO-ADR"
+    },
+    "missed_static": [
+      "FT-06",
+      "FT-08"
+    ],
+    "note": "",
+    "recall_all_counts": [
+      3,
+      8
+    ],
+    "recall_all_defects": 0.375,
+    "recall_static": 0.6,
+    "recall_static_counts": [
+      3,
+      5
+    ],
+    "reviews": [
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 1.68,
+        "scope": "",
+        "stderr": ""
+      }
+    ],
+    "sha": "c2a128a5298df9f0a86732a056139196b57d8942",
+    "stages": [
+      {
+        "expected": 1,
+        "observed": 1,
+        "scope": ""
+      }
+    ],
+    "tn_hits": [],
+    "unadjudicated": 37
+  },
+  "modular-monolith-with-ddd": {
+    "findings": 64,
+    "gates": {
+      "no_crash": true,
+      "runtime": true
+    },
+    "matched": {
+      "MM-01": "MOD-INTERNAL-IMPORT",
+      "MM-09": "SEC-SUPPLY-010",
+      "MM-10": "SEC-SECRET-011",
+      "MM-12": "SEC-SECRET-011",
+      "MM-18": "SEC-INFRA-016"
+    },
+    "missed_static": [
+      "MM-06",
+      "MM-08",
+      "MM-11",
+      "MM-15",
+      "MM-16"
+    ],
+    "note": "",
+    "recall_all_counts": [
+      5,
+      13
+    ],
+    "recall_all_defects": 0.385,
+    "recall_static": 0.444,
+    "recall_static_counts": [
+      4,
+      9
+    ],
+    "reviews": [
+      {
+        "exit_code": 0,
+        "json": true,
+        "runtime_s": 3.28,
+        "scope": "",
+        "stderr": ""
+      }
+    ],
+    "sha": "91c8ef24b4cb6ef558c95d8267fa07d68c7059f8",
+    "stages": [
+      {
+        "expected": 2,
+        "observed": 2,
+        "scope": ""
+      }
+    ],
+    "tn_hits": [],
+    "unadjudicated": 16
+  }
+}

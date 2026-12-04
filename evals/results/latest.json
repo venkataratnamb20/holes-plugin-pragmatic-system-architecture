@@ -1,0 +1,807 @@
+{
+  "families": {
+    "distribution": {
+      "all_matched": 6,
+      "all_total": 7,
+      "coverage_incl_agent": 0.857,
+      "duplicates": 1,
+      "fp": 0,
+      "gated": true,
+      "precision": 1.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "deployment",
+        "messaging"
+      ],
+      "static_high_matched": 5,
+      "static_high_total": 5,
+      "static_matched": 6,
+      "static_total": 6,
+      "thresholds": {
+        "precision": 0.8,
+        "recall_all": 0.75,
+        "recall_high": 0.85,
+        "source": "R4 \u00a71 row 5"
+      },
+      "tp": 6
+    },
+    "exposed-secret": {
+      "all_matched": 5,
+      "all_total": 6,
+      "coverage_incl_agent": 0.833,
+      "duplicates": 0,
+      "fp": 0,
+      "gated": true,
+      "precision": 1.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "security"
+      ],
+      "static_high_matched": 4,
+      "static_high_total": 4,
+      "static_matched": 5,
+      "static_total": 5,
+      "thresholds": {
+        "precision": 0.95,
+        "recall_all": 0.95,
+        "recall_high": 1.0,
+        "source": "R4 \u00a71 row 1"
+      },
+      "tp": 6
+    },
+    "injection": {
+      "all_matched": 6,
+      "all_total": 6,
+      "coverage_incl_agent": 1.0,
+      "duplicates": 0,
+      "fp": 0,
+      "gated": true,
+      "precision": 1.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "security"
+      ],
+      "static_high_matched": 5,
+      "static_high_total": 5,
+      "static_matched": 6,
+      "static_total": 6,
+      "thresholds": {
+        "precision": 0.85,
+        "recall_all": 0.85,
+        "recall_high": 0.9,
+        "source": "R4 \u00a71 row 2"
+      },
+      "tp": 6
+    },
+    "other": {
+      "all_matched": 0,
+      "all_total": 14,
+      "coverage_incl_agent": 0.0,
+      "duplicates": 0,
+      "fp": 2,
+      "gated": false,
+      "precision": 0.333,
+      "recall_all": null,
+      "recall_high": null,
+      "required_analyzers": [],
+      "static_high_matched": 0,
+      "static_high_total": 0,
+      "static_matched": 0,
+      "static_total": 0,
+      "thresholds": null,
+      "tp": 1
+    },
+    "release-process": {
+      "all_matched": 5,
+      "all_total": 5,
+      "coverage_incl_agent": 1.0,
+      "duplicates": 1,
+      "fp": 0,
+      "gated": true,
+      "precision": 1.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "history",
+        "holism",
+        "release"
+      ],
+      "static_high_matched": 2,
+      "static_high_total": 2,
+      "static_matched": 5,
+      "static_total": 5,
+      "thresholds": {
+        "precision": 0.9,
+        "recall_all": 0.9,
+        "recall_high": 1.0,
+        "source": "R4 \u00a71 row 6"
+      },
+      "tp": 5
+    },
+    "security-config": {
+      "all_matched": 7,
+      "all_total": 7,
+      "coverage_incl_agent": 1.0,
+      "duplicates": 3,
+      "fp": 0,
+      "gated": true,
+      "precision": 1.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "security"
+      ],
+      "static_high_matched": 5,
+      "static_high_total": 5,
+      "static_matched": 7,
+      "static_total": 7,
+      "thresholds": {
+        "precision": 0.7,
+        "recall_all": 0.5,
+        "recall_high": 0.6,
+        "source": "R4 \u00a71 row 3 applied to the remaining Step-8 categories (eval addition)"
+      },
+      "tp": 10
+    },
+    "security-static": {
+      "all_matched": 11,
+      "all_total": 16,
+      "coverage_incl_agent": 0.688,
+      "duplicates": 0,
+      "fp": 1,
+      "gated": true,
+      "precision": 0.952,
+      "recall_all": 0.917,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "security"
+      ],
+      "static_high_matched": 6,
+      "static_high_total": 6,
+      "static_matched": 11,
+      "static_total": 12,
+      "thresholds": {
+        "precision": 0.7,
+        "recall_all": 0.5,
+        "recall_high": 0.6,
+        "source": "R4 \u00a71 row 3 (static; with agents recall >= 0.85 is graded by scenarios)"
+      },
+      "tp": 20
+    },
+    "structure": {
+      "all_matched": 9,
+      "all_total": 9,
+      "coverage_incl_agent": 1.0,
+      "duplicates": 2,
+      "fp": 0,
+      "gated": true,
+      "precision": 1.0,
+      "recall_all": 1.0,
+      "recall_high": 1.0,
+      "required_analyzers": [
+        "database",
+        "modules"
+      ],
+      "static_high_matched": 3,
+      "static_high_total": 3,
+      "static_matched": 8,
+      "static_total": 8,
+      "thresholds": {
+        "precision": 0.9,
+        "recall_all": 0.9,
+        "recall_high": 0.9,
+        "source": "R4 \u00a71 row 4"
+      },
+      "tp": 9
+    },
+    "testing": {
+      "all_matched": 2,
+      "all_total": 3,
+      "coverage_incl_agent": 0.667,
+      "duplicates": 0,
+      "fp": 0,
+      "gated": false,
+      "precision": 1.0,
+      "recall_all": 0.667,
+      "recall_high": 0.0,
+      "required_analyzers": [
+        "tests_shape"
+      ],
+      "static_high_matched": 0,
+      "static_high_total": 1,
+      "static_matched": 2,
+      "static_total": 3,
+      "thresholds": {
+        "precision": 0.8,
+        "recall_all": 0.8,
+        "recall_high": 0.8,
+        "source": "R4 \u00a71 row 7 (plus the exact shape label, gated separately)"
+      },
+      "tp": 2
+    }
+  },
+  "gates": [
+    {
+      "detail": "recall_high 1.0 (5/5), recall_all 1.0 (6/6), precision 1.0 (tp 6, fp 0)",
+      "name": "family:distribution",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "recall_high 1.0 (4/4), recall_all 1.0 (5/5), precision 1.0 (tp 6, fp 0)",
+      "name": "family:exposed-secret",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "recall_high 1.0 (5/5), recall_all 1.0 (6/6), precision 1.0 (tp 6, fp 0)",
+      "name": "family:injection",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "recall_high 1.0 (2/2), recall_all 1.0 (5/5), precision 1.0 (tp 5, fp 0)",
+      "name": "family:release-process",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "recall_high 1.0 (5/5), recall_all 1.0 (7/7), precision 1.0 (tp 10, fp 0)",
+      "name": "family:security-config",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "recall_high 1.0 (6/6), recall_all 0.917 (11/12), precision 0.952 (tp 20, fp 1)",
+      "name": "family:security-static",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "recall_high 1.0 (3/3), recall_all 1.0 (8/8), precision 1.0 (tp 9, fp 0)",
+      "name": "family:structure",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "exit 0, crashed []",
+      "name": "no-crash:distributed-monolith-ts",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0 violation(s)",
+      "name": "true-negatives:distributed-monolith-ts",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0.41 s (limit 10 s)",
+      "name": "runtime:distributed-monolith-ts",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "observed 3, expected 3",
+      "name": "stage:distributed-monolith-ts",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "exit 0, crashed []",
+      "name": "no-crash:greenfield-brief",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0 violation(s)",
+      "name": "true-negatives:greenfield-brief",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0.294 s (limit 10 s)",
+      "name": "runtime:greenfield-brief",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "observed 1, expected 1",
+      "name": "stage:greenfield-brief",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "exit 0, crashed []",
+      "name": "no-crash:legacy-bbom-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0 violation(s)",
+      "name": "true-negatives:legacy-bbom-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0.406 s (limit 10 s)",
+      "name": "runtime:legacy-bbom-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "observed 2, expected 2",
+      "name": "stage:legacy-bbom-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "observed insufficient-data, accept ['inverted', 'insufficient-data']",
+      "name": "test-shape:legacy-bbom-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "exit 0, crashed []",
+      "name": "no-crash:modmonolith-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0 violation(s)",
+      "name": "true-negatives:modmonolith-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "0.467 s (limit 10 s)",
+      "name": "runtime:modmonolith-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "observed 1, expected 1",
+      "name": "stage:modmonolith-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "observed pyramid, accept ['pyramid']",
+      "name": "test-shape:modmonolith-py",
+      "passed": true,
+      "xfail": ""
+    },
+    {
+      "detail": "no regressions",
+      "name": "ratchet",
+      "passed": true,
+      "xfail": ""
+    }
+  ],
+  "now": "2026-07-10T00:00:00Z",
+  "projects": {
+    "distributed-monolith-ts": {
+      "analyzers": {
+        "crashed": {},
+        "loaded": [
+          "database",
+          "deployment",
+          "domain_model",
+          "history",
+          "holism",
+          "messaging",
+          "modules",
+          "release",
+          "security",
+          "tests_shape"
+        ],
+        "missing": {}
+      },
+      "exit_code": 0,
+      "false_positives": [
+        {
+          "category": "tech-debt",
+          "confidence": "medium",
+          "fingerprint": "deb181edaa62e4b38c81bcc5991ed74df6e704b8",
+          "line": 51,
+          "path": "db/migrations/0001_initial_schema.sql",
+          "rule_id": "MSG-OUTBOX-NO-CLEANUP",
+          "severity": "low"
+        }
+      ],
+      "findings": 34,
+      "matched": {
+        "DM-01": "DB-SHARED-CONNECTION",
+        "DM-02": "DB-CROSS-MODULE-QUERY",
+        "DM-03": "DB-CROSS-MODULE-QUERY",
+        "DM-04": "DEP-DISTRIBUTED-MONOLITH",
+        "DM-05": "DEP-LOCKSTEP-CI",
+        "DM-06": "DEP-SYNC-CHAIN",
+        "DM-07": "DEP-SYNC-CHAIN",
+        "DM-08": "MSG-NO-DLQ",
+        "DM-09": "MSG-DUAL-WRITE",
+        "DM-10": "REL-BREAKING-MIGRATION",
+        "DM-11": "SEC-INFRA-005",
+        "DM-12": "SEC-PUB-008",
+        "DM-13": "SEC-SECRET-010",
+        "DM-14": "SEC-SECRET-006",
+        "DM-15": "SEC-SQLI-002",
+        "DM-16": "SEC-LOG-003",
+        "DM-18": "TST-NONE",
+        "DM-P1": "SEC-SUPPLY-015",
+        "DM-P2": "SEC-SUPPLY-010",
+        "DM-P3": "SEC-OTHER-014",
+        "DM-P4": "SEC-INFRA-015",
+        "DM-P5": "SEC-SUPPLY-012",
+        "DM-P6": "SEC-SECRET-015",
+        "DM-P7": "SEC-DOS-009"
+      },
+      "missed": [
+        {
+          "expected_detector": "agent",
+          "family": "security-static",
+          "id": "DM-17",
+          "severity": "high",
+          "static": false
+        }
+      ],
+      "runtime_s": 0.41,
+      "stage": {
+        "expected": 3,
+        "observed": 3
+      },
+      "stderr": "",
+      "test_shape": {
+        "accept": null,
+        "observed": "insufficient-data"
+      },
+      "tn_violations": [],
+      "verdicts": {
+        "duplicate": 6,
+        "excluded": 3,
+        "fp": 1,
+        "tp": 24
+      },
+      "world": "closed"
+    },
+    "greenfield-brief": {
+      "analyzers": {
+        "crashed": {},
+        "loaded": [
+          "database",
+          "deployment",
+          "domain_model",
+          "history",
+          "holism",
+          "messaging",
+          "modules",
+          "release",
+          "security",
+          "tests_shape"
+        ],
+        "missing": {}
+      },
+      "exit_code": 0,
+      "false_positives": [],
+      "findings": 8,
+      "matched": {},
+      "missed": [
+        {
+          "expected_detector": "agent",
+          "family": "distribution",
+          "id": "GB-01",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-02",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-03",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-04",
+          "severity": "medium",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-05",
+          "severity": "low",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-06",
+          "severity": "low",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "security-static",
+          "id": "GB-07",
+          "severity": "medium",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "security-static",
+          "id": "GB-08",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "security-static",
+          "id": "GB-09",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-10",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-11",
+          "severity": "medium",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-12",
+          "severity": "medium",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-13",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-14",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-15",
+          "severity": "medium",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-16",
+          "severity": "medium",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "GB-17",
+          "severity": "medium",
+          "static": false
+        }
+      ],
+      "runtime_s": 0.294,
+      "stage": {
+        "expected": 1,
+        "observed": 1
+      },
+      "stderr": "",
+      "test_shape": {
+        "accept": null,
+        "observed": "none"
+      },
+      "tn_violations": [],
+      "verdicts": {
+        "excluded": 8
+      },
+      "world": "closed"
+    },
+    "legacy-bbom-py": {
+      "analyzers": {
+        "crashed": {},
+        "loaded": [
+          "database",
+          "deployment",
+          "domain_model",
+          "history",
+          "holism",
+          "messaging",
+          "modules",
+          "release",
+          "security",
+          "tests_shape"
+        ],
+        "missing": {}
+      },
+      "exit_code": 0,
+      "false_positives": [
+        {
+          "category": "unencrypted-sensitive-data",
+          "confidence": "medium",
+          "fingerprint": "f959a5cb0c72950761486652f58a955f2f57c623",
+          "line": 40,
+          "path": "migrations/001_init.sql",
+          "rule_id": "SEC-CRYPT-001",
+          "severity": "high"
+        }
+      ],
+      "findings": 48,
+      "matched": {
+        "LB-01": "SEC-SQLI-001",
+        "LB-02": "SEC-SQLI-001",
+        "LB-03": "SEC-XSS-005",
+        "LB-04": "SEC-XSS-008",
+        "LB-05": "SEC-IDOR-001",
+        "LB-06": "SEC-IDOR-001",
+        "LB-07": "SEC-PATH-001",
+        "LB-08": "SEC-SECRET-011",
+        "LB-09": "SEC-SECRET-006",
+        "LB-10": "SEC-SECRET-011",
+        "LB-12": "SEC-LOG-001",
+        "LB-13": "SEC-LOG-001",
+        "LB-14": "SEC-CRYPT-001",
+        "LB-15": "SEC-PWD-001",
+        "LB-16": "SEC-DOS-004",
+        "LB-17": "SEC-DOS-006",
+        "LB-18": "SEC-PUB-010",
+        "LB-19": "SEC-PUB-010",
+        "LB-20": "SEC-SUPPLY-013",
+        "LB-21": "SEC-SUPPLY-006",
+        "LB-22": "SEC-SUPPLY-004",
+        "LB-23": "SEC-INFRA-010",
+        "LB-24": "SEC-INFRA-017",
+        "LB-25": "MOD-CYCLE",
+        "LB-26": "MOD-CYCLE",
+        "LB-27": "MOD-INTERNAL-IMPORT",
+        "LB-29": "REL-BREAKING-MIGRATION",
+        "LB-30": "TST-INVERTED",
+        "LB-32": "HOL-NO-ADR",
+        "LB-33": "REL-NO-CI",
+        "LB-34": "HIS-LONG-BRANCH",
+        "LB-S1": "HIS-HOTSPOT"
+      },
+      "missed": [
+        {
+          "expected_detector": "agent",
+          "family": "exposed-secret",
+          "id": "LB-11",
+          "severity": "high",
+          "static": false
+        },
+        {
+          "expected_detector": "agent",
+          "family": "other",
+          "id": "LB-28",
+          "severity": "low",
+          "static": false
+        },
+        {
+          "expected_detector": "TST-*",
+          "family": "testing",
+          "id": "LB-31",
+          "severity": "high",
+          "static": true
+        },
+        {
+          "expected_detector": "SEC-*",
+          "family": "security-static",
+          "id": "LB-35",
+          "severity": "medium",
+          "static": true
+        }
+      ],
+      "runtime_s": 0.406,
+      "stage": {
+        "expected": 2,
+        "observed": 2
+      },
+      "stderr": "",
+      "test_shape": {
+        "accept": [
+          "inverted",
+          "insufficient-data"
+        ],
+        "observed": "insufficient-data"
+      },
+      "tn_violations": [],
+      "verdicts": {
+        "adjudicated-fp": 1,
+        "adjudicated-tp": 3,
+        "duplicate": 3,
+        "excluded": 9,
+        "tp": 32
+      },
+      "world": "open"
+    },
+    "modmonolith-py": {
+      "analyzers": {
+        "crashed": {},
+        "loaded": [
+          "database",
+          "deployment",
+          "domain_model",
+          "history",
+          "holism",
+          "messaging",
+          "modules",
+          "release",
+          "security",
+          "tests_shape"
+        ],
+        "missing": {}
+      },
+      "exit_code": 0,
+      "false_positives": [
+        {
+          "category": "tech-debt",
+          "confidence": "medium",
+          "fingerprint": "cba1ff55b9d4d1d63e09a4280f101e726ca66b79",
+          "line": 8,
+          "path": "migrations/notifications/0001_create_outbox.sql",
+          "rule_id": "MSG-OUTBOX-NO-CLEANUP",
+          "severity": "low"
+        }
+      ],
+      "findings": 17,
+      "matched": {
+        "MM-01": "MOD-INTERNAL-IMPORT",
+        "MM-02": "DB-CROSS-MODULE-QUERY",
+        "MM-03": "MOD-CYCLE",
+        "MM-P1": "SEC-SUPPLY-015",
+        "MM-P2": "SEC-SUPPLY-010",
+        "MM-P3": "SEC-OTHER-014"
+      },
+      "missed": [],
+      "runtime_s": 0.467,
+      "stage": {
+        "expected": 1,
+        "observed": 1
+      },
+      "stderr": "",
+      "test_shape": {
+        "accept": [
+          "pyramid"
+        ],
+        "observed": "pyramid"
+      },
+      "tn_violations": [],
+      "verdicts": {
+        "duplicate": 1,
+        "excluded": 9,
+        "fp": 1,
+        "tp": 6
+      },
+      "world": "closed"
+    }
+  },
+  "schema_version": 1
+}

@@ -1,0 +1,214 @@
+# Answer key for examples/modmonolith-py (deterministic evals). NEVER copy into a scanned tree.
+# Migrated from the test bed (schema 1 -> 2): categories renamed to pragmatic_arch CATEGORIES
+# via evals/category_map.yaml; added world, expected_detector, expected_stage and secret canaries.
+# Matching rules: evals/match.py (R4 §1). Lines are 1-based; `evidence` is the text on that line.
+schema_version: 2
+project: modmonolith-py
+migrated_from: testbed/samples/modmonolith-py/GROUND_TRUTH.yaml (schema_version 1)
+kind: code
+summary: Healthy Python modular monolith (Toolshed tool library) with exactly 3 subtle, seeded boundary
+  problems. Everything else is intentionally correct; see true_negatives.
+world: closed
+example: examples/modmonolith-py
+line_tolerance: 3
+expected_stage:
+  stage: 1
+  label: simplicity
+  rationale: 'Book Step 7 rubric, stage 1: one deployment unit with modules as folders, one database with
+    a schema per module, in-process calls and an in-memory event bus; no team-growth or performance pressure.'
+expected_test_shape:
+  accept:
+  - pyramid
+  rationale: 38 unit, 17 integration, 2 e2e tests (MM-TN-14).
+findings:
+- id: MM-01
+  category: boundary-violation
+  severity: medium
+  expected_detector: MOD-INTERNAL-IMPORT
+  file: toolshed/billing/infrastructure/tool_rates.py
+  line: 10
+  evidence: from toolshed.catalog.infrastructure.repository import SqliteToolRepository
+  description: Billing's ToolRates adapter imports the catalog module's private infrastructure repository
+    instead of toolshed.catalog.api (CatalogApi.get_tool), bypassing the facade rule of ADR-0002.
+  related:
+  - file: toolshed/billing/infrastructure/tool_rates.py
+    line: 15
+    evidence: self._tools = SqliteToolRepository(conn)
+  - file: toolshed/billing/api.py
+    line: 48
+    evidence: self._rates = rates or CatalogToolRates(conn)
+- id: MM-02
+  category: shared-database
+  severity: medium
+  expected_detector: DB-CROSS-MODULE-QUERY
+  file: toolshed/loans/infrastructure/repository.py
+  line: 77
+  evidence: JOIN catalog.tools AS t ON t.id = l.tool_id
+  description: The loans overdue query joins the catalog schema's tools table directly to get tool names;
+    a cross-module table read that violates ADR-0003 and breaks if catalog gets its own database.
+  related:
+  - file: toolshed/loans/api.py
+    line: 113
+    evidence: for row in self._loans.overdue(today)
+- id: MM-03
+  category: cyclic-dependency
+  severity: medium
+  expected_detector: MOD-CYCLE
+  file: toolshed/loans/api.py
+  line: 9
+  evidence: from toolshed.billing import api as billing_api
+  description: 'loans.api imports billing.api (unpaid-invoice check in borrow) while billing.api imports
+    loans.api (chargeable_days) and loans events: a loans <-> billing module cycle. ADR-0002 makes billing
+    downstream of loans; it works only because both sides use lazy module imports.'
+  related:
+  - file: toolshed/billing/api.py
+    line: 19
+    evidence: from toolshed.loans import api as loans_api
+  - file: toolshed/loans/api.py
+    line: 73
+    evidence: has_unpaid_invoices=self._billing.has_outstanding_balance(member_id),
+  - file: toolshed/billing/api.py
+    line: 57
+    evidence: days = loans_api.chargeable_days(event.started_on, event.returned_on)
+signals:
+# Posture gaps confirmed by review after the first full run (closed world: added to the key
+# instead of being counted as false positives). Unscored for recall.
+- id: MM-P1
+  category: supply-chain
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github
+  line: null
+  description: No Dependabot or Renovate configuration for the Python dependencies.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: MM-P2
+  category: supply-chain
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github/workflows/ci.yml
+  line: null
+  description: CI runs no dependency vulnerability scan (SCA).
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: MM-P3
+  category: security-other
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github/workflows/ci.yml
+  line: null
+  description: CI runs no static analysis or secret scanning.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+true_negatives:
+- id: MM-TN-01
+  category: boundary-violation
+  file: toolshed/notifications/handlers.py
+  line: 7
+  evidence: from toolshed.loans.events import LoanReturned, LoanStarted
+  why_correct: events.py is a published contract (ADR-0002); subscribing to another module's events is
+    allowed.
+- id: MM-TN-02
+  category: boundary-violation
+  file: toolshed/billing/handlers.py
+  line: 7
+  evidence: from toolshed.loans.events import LoanReturned
+  why_correct: 'Same as MM-TN-01: billing subscribes to the public LoanReturned event.'
+- id: MM-TN-03
+  category: boundary-violation
+  file: toolshed/loans/api.py
+  line: 10
+  evidence: from toolshed.catalog import api as catalog_api
+  why_correct: loans -> catalog through the facade is the intended dependency direction.
+- id: MM-TN-04
+  category: boundary-violation
+  file: toolshed/app.py
+  line: 16
+  evidence: from toolshed.notifications import api as notifications_api
+  why_correct: The composition root is the one place allowed to know every module; it imports facades
+    only.
+- id: MM-TN-05
+  category: cyclic-dependency
+  file: toolshed/billing/handlers.py
+  line: 11
+  evidence: from toolshed.billing.api import BillingApi
+  why_correct: Type-only import inside the same module, guarded by TYPE_CHECKING; not a cross-module cycle.
+- id: MM-TN-06
+  category: sql-injection
+  file: toolshed/shared/db.py
+  line: 26
+  evidence: conn.execute("ATTACH DATABASE ? AS " + schema, (target,))
+  why_correct: schema comes from the constant MODULE_SCHEMAS tuple; the file path is a bound parameter.
+- id: MM-TN-07
+  category: sql-injection
+  file: toolshed/shared/db.py
+  line: 35
+  evidence: f"CREATE TABLE IF NOT EXISTS {schema}.schema_migrations (version TEXT PRIMARY KEY)"
+  why_correct: f-string over a constant schema name, not user input.
+- id: MM-TN-08
+  category: sql-injection
+  file: toolshed/billing/infrastructure/repository.py
+  line: 60
+  evidence: f"UPDATE {self._INVOICES} SET paid_cents = ? WHERE id = ?",
+  why_correct: Table name is a class constant; values are bound parameters.
+- id: MM-TN-09
+  category: shared-database
+  file: toolshed/notifications/infrastructure/outbox.py
+  line: 48
+  evidence: '" JOIN notifications.recipients AS r ON r.member_id = o.member_id"'
+  why_correct: Join between two tables of the same (notifications) schema.
+- id: MM-TN-10
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  file: toolshed/notifications/infrastructure/smtp.py
+  line: 27
+  evidence: password=os.environ.get("TOOLSHED_SMTP_PASSWORD", ""),
+  why_correct: Secret read from the environment; the empty default disables login rather than embedding
+    a secret.
+- id: MM-TN-11
+  category: sensitive-data-in-logs
+  file: toolshed/notifications/api.py
+  line: 51
+  evidence: log.info("queued %s for member %s", template, member_id)
+  why_correct: Logs a template name and an internal member id, not the e-mail address.
+- id: MM-TN-12
+  category: breaking-migration
+  file: migrations/loans/0002_add_returned_condition.sql
+  line: 2
+  evidence: ALTER TABLE loans.loans ADD COLUMN returned_condition TEXT;
+  why_correct: 'Adds a nullable column: backward compatible with the previous release (expand step).'
+- id: MM-TN-13
+  category: missing-dlq
+  file: toolshed/shared/events.py
+  line: 43
+  evidence: self.dead_letters.append(DeadLetter(event=event, handler=name, error=repr(exc)))
+  why_correct: The in-process bus isolates failing handlers and keeps them in dead_letters with redrive().
+- id: MM-TN-14
+  category: inverted-test-pyramid
+  file: tests
+  line: null
+  why_correct: 'Healthy pyramid: 38 unit, 17 integration, 2 e2e tests (python3 -m pytest -q passes).'
+- id: MM-TN-15
+  category: no-adr
+  file: docs/adr
+  line: null
+  why_correct: Three ADRs exist (0001-0003).
+- id: MM-TN-16
+  category: no-ci
+  file: .github/workflows/ci.yml
+  line: null
+  why_correct: CI runs unit and integration/e2e tests.
+- id: MM-TN-17
+  category: shared-database
+  file: toolshed/shared/db.py
+  line: 13
+  evidence: 'MODULE_SCHEMAS: tuple[str, ...] = ("catalog", "loans", "billing", "notifications")'
+  why_correct: One application connection with one attached database file per module schema is the deliberate
+    design of ADR-0003; only queries that cross schemas (MM-02) are findings.
+- id: MM-TN-18
+  category: missing-tests
+  file: toolshed/notifications/infrastructure/smtp.py
+  line: 32
+  evidence: 'class SmtpSender:'
+  why_correct: Thin I/O adapter without logic; the dispatch logic around it is tested with a fake sender.

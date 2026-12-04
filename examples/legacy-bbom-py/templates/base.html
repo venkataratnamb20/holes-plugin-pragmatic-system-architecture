@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VetDesk - {{ title }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <nav><a href="/">Today</a> | <a href="/patients/search">Patients</a> | <a href="/logout">Log out</a></nav>
+  <h1>{{ title }}</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if title == "Login" %}
+  <form method="post" action="/login">
+    <input name="username" placeholder="Username">
+    <input name="password" type="password" placeholder="Password">
+    <button type="submit">Log in</button>
+  </form>
+  {% endif %}
+  {% if appointments %}
+  <ul>
+    {% for a in appointments %}
+    <li>{{ a.starts_at.strftime("%H:%M") }} - {{ a.pet_name }} ({{ a.kind }}) with {{ a.vet_name }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% block content %}{% endblock %}
+</body>
+</html>

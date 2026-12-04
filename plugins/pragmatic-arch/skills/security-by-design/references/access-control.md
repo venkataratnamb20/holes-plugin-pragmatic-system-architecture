@@ -39,7 +39,7 @@ authorization decorator or attribute (`@PreAuthorize`, `[Authorize(Policy…)]`,
 **Fix sketch (framework-neutral).**
 ```python
 def get_invoice(company_id: str, invoice_id: str, principal: Principal) -> Invoice:
-    if not principal.can_access_company(company_id):      # per-resource check
+    if not principal.can_access_company(company_id):  # per-resource check
         raise Forbidden()
     return invoices.get(company_id=company_id, invoice_id=invoice_id)  # scoped query
 ```
@@ -112,8 +112,8 @@ route parameters named path/file/dir/folder) flowing into file sinks (`open`, `s
 **Fix sketch.**
 ```python
 def photo(product_id: int, photo_id: int) -> bytes:
-    record = photos.get(product_id=product_id, photo_id=photo_id)   # known file only
-    return storage.read(record.object_key)                           # object storage
+    record = photos.get(product_id=product_id, photo_id=photo_id)  # known file only
+    return storage.read(record.object_key)  # object storage
 ```
 
 ## Questions to ask

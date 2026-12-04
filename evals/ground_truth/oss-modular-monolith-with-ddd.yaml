@@ -1,0 +1,266 @@
+# OSS smoke-eval answer key for modular-monolith-with-ddd (not vendored: clone https://github.com/kgrzybek/modular-monolith-with-ddd at the pinned sha).
+# Split from testbed/oss/EXPECTATIONS.yaml; `oss_category` is the original coarse family,
+# `category` the real categories it maps to (evals/category_map.yaml). kind: defect items are
+# scored for recall (report only); positive/context items are informational; fp-check items
+# became true_negatives. Paths are relative to the repository root.
+schema_version: 2
+project: modular-monolith-with-ddd
+migrated_from: testbed/oss/EXPECTATIONS.yaml (schema_version 1)
+kind: oss
+world: open
+url: https://github.com/kgrzybek/modular-monolith-with-ddd
+sha: 91c8ef24b4cb6ef558c95d8267fa07d68c7059f8
+clone_depth: 200
+line_tolerance: 3
+expected_style: modular monolith (5 modules, clean architecture per module, in-process async integration)
+expected_stage:
+  stage: 2
+  label: maintainability
+  raw: maintainability (single deployable) with complexity-stage tactics (DDD, CQRS, ES) applied in all
+    modules
+findings:
+- id: MM-01
+  kind: defect
+  oss_category: modularity
+  category:
+  - boundary-violation
+  - undeclared-dependency
+  expected_detector: MOD-INTERNAL-IMPORT
+  confidence: high
+  severity: high
+  file: src/Modules/Registrations/Infrastructure/Users/UserAccessGateway.cs
+  line: null
+  alt_paths:
+  - src/Modules/Registrations/Infrastructure
+  description: 'Registrations calls UserAccess synchronously in-process (IUserAccessModule.ExecuteCommandAsync(new
+    CreateUserCommand(...))); Registrations.Infrastructure.csproj references UserAccess.Application and
+    UserAccess.Infrastructure and Configuration/UserAccess/UserAccessAutofacModule.cs instantiates UserAccessModule.
+    Violates README key assumptions #4 (no direct calls) and #6 (only IntegrationEvents dependencies).'
+- id: MM-02
+  kind: defect
+  oss_category: testing
+  category:
+  - missing-tests
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: src/Tests/ArchTests/Modules/ModuleTests.cs
+  line: null
+  description: Solution-level module-isolation arch tests cover only Administration, Meetings, Payments,
+    UserAccess; TestBase.cs defines no Registrations namespace, so MM-01 is not detected.
+- id: MM-03
+  kind: defect
+  oss_category: adr
+  category:
+  - no-adr
+  - adr-format
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: docs/architecture-decision-log/0004-divide-the-system-into-4-modules.md
+  line: null
+  description: ADR says 4 modules; 5th module Registrations added in commit 6e8063f (2024-02-18, 'Extract
+    registrations (#309)') with no ADR. ADR log ends at 0017 (2019); Payments event sourcing (README 3.15)
+    has no ADR.
+- id: MM-04
+  kind: defect
+  oss_category: release-ci
+  category:
+  - missing-tests
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: build/BuildIntegrationTests.cs
+  line: null
+  description: RunAllIntegrationTests depends on Administration, Meetings, Payments, UserAccess and System
+    integration tests only - Registrations integration tests never run in CI.
+- id: MM-05
+  kind: context
+  oss_category: data
+  category:
+  - shared-database
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/API/CompanyName.MyMeetings.API/Startup.cs
+  line: null
+  note: 'one deployable, schema per module: logical isolation is the design'
+  description: One SQL Server database with schema-per-module; the same connection string (MeetingsConnectionString)
+    is passed to every module's Initialize - logical isolation only.
+- id: MM-06
+  kind: defect
+  oss_category: data
+  category:
+  - shared-database
+  expected_detector: DB-SHARED-TABLE
+  confidence: medium
+  severity: medium
+  file: src/BuildingBlocks/Infrastructure/Emails/EmailSender.cs
+  line: null
+  description: Shared table app.Emails is written by a BuildingBlocks component used by all modules and
+    read by UserAccess (src/Modules/UserAccess/Application/Emails/GetAllEmailsQueryHandler.cs) - exception
+    to 'modules don't share data'.
+- id: MM-07
+  kind: context
+  oss_category: communication
+  category:
+  - missing-dlq
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/BuildingBlocks/Infrastructure/EventBus/InMemoryEventBus.cs
+  line: null
+  description: Inter-module integration events go through a static, process-local, non-thread-safe Dictionary-based
+    singleton bus, backed by per-module Outbox/Inbox/InternalCommands tables polled by Quartz every 2s
+    (Modules/*/Infrastructure/Configuration/Processing/, QuartzStartup.cs). Reliable (at-least-once) but
+    cannot scale out or support extraction without a broker (ADR-0015).
+- id: MM-08
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: src/API/CompanyName.MyMeetings.API/tempkey.rsa
+  line: null
+  description: IdentityServer developer RSA private key committed to the repo; AddDeveloperSigningCredential()
+    in Modules/UserAccess/Infrastructure/Configuration/Identity/IdentityConfiguration.cs.
+- id: MM-09
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  - supply-chain
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: src/Modules/UserAccess/Infrastructure/IdentityServer/IdentityServerConfig.cs
+  line: null
+  description: Hard-coded client secret "secret" with Resource Owner Password Credentials grant (deprecated);
+    IdentityServer4 4.1.2 is end-of-life (Modules/UserAccess/Infrastructure/*.csproj).
+- id: MM-10
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: src/API/CompanyName.MyMeetings.API/appsettings.json
+  line: null
+  description: Security:TextEncryptionKey committed in appsettings.json (comment admits it is sensitive).
+- id: MM-11
+  kind: defect
+  oss_category: security
+  category:
+  - sensitive-data-in-logs
+  - infra-misconfiguration
+  - unnecessary-public-endpoint
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: src/API/CompanyName.MyMeetings.API/Startup.cs
+  line: null
+  description: Startup logs the full DB connection string, enables CORS AllowAnyOrigin/AnyHeader/AnyMethod,
+    and has app.UseAuthentication() commented out.
+- id: MM-12
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  expected_detector: SEC-*
+  confidence: medium
+  severity: medium
+  file: docker-compose.yml
+  line: null
+  alt_paths:
+  - src/Database/Dockerfile
+  - build/BuildIntegrationTests.cs
+  description: SQL Server sa password Test@12345 hard-coded (also src/Database/Dockerfile); NUKE build
+    hard-codes 123qwe!@#QWE (build/BuildIntegrationTests.cs).
+- id: MM-13
+  kind: context
+  oss_category: modularity
+  category: []
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/Directory.Build.targets
+  line: null
+  description: Most ProjectReferences are injected by glob conventions in Directory.Build.targets (API
+    -> Modules/**/Infrastructure); dependency analysis must read MSBuild targets, not only csproj files.
+- id: MM-14
+  kind: context
+  oss_category: release-ci
+  category:
+  - release-strategy
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: azure-pipelines.yml
+  line: null
+  description: Obsolete Azure Pipelines YAML (windows, VSBuild with IIS WebDeploy args) coexists with
+    .github/workflows/buildPipeline.yml (NUKE); README 3.17 marks it obsolete. No CD pipeline at all.
+- id: MM-15
+  kind: defect
+  oss_category: testing
+  category:
+  - missing-tests
+  expected_detector: TST-*
+  confidence: high
+  severity: high
+  file: src/Modules/UserAccess/Tests/UnitTests
+  line: null
+  description: 'Uneven pyramid: UserAccess (authN/authZ) has 0 unit tests and 1 integration test vs Meetings
+    92 unit / 24 integration; ~118 arch tests (22 duplicated per module).'
+- id: MM-16
+  kind: defect
+  oss_category: communication
+  category:
+  - cyclic-dependency
+  expected_detector: MOD-CYCLE
+  confidence: medium
+  severity: medium
+  file: src/Modules/Meetings/Application/CompanyName.MyMeetings.Modules.Meetings.Application.csproj
+  line: null
+  description: 'Bidirectional contract dependencies: Meetings.Application references Administration/Payments/UserAccess/Registrations
+    IntegrationEvents while Administration, Payments and UserAccess reference Meetings.IntegrationEvents
+    - cyclic module graph at the contract level.'
+- id: MM-17
+  kind: positive
+  oss_category: modularity
+  category: []
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/Database/CompanyName.MyMeetings.Database/Structure
+  line: null
+  description: 'CQRS: writes via EF Core rich domain models, reads via Dapper over per-schema SQL views
+    (e.g. [users].[v_Users]); ADR-0007/0009/0010.'
+- id: MM-18
+  kind: defect
+  oss_category: deployment
+  category:
+  - infra-misconfiguration
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: src/Dockerfile
+  line: null
+  description: Hand-maintained restore-layer COPY list omits every Registrations project (build relies
+    on implicit restore after COPY . .).
+- id: MM-19
+  kind: context
+  oss_category: evolution-stage
+  category:
+  - over-engineering
+  expected_detector: none
+  confidence: medium
+  severity: medium
+  file: README.md
+  line: null
+  description: Single deployable with strict boundaries (maintainability stage), but tactical DDD + CQRS
+    + event sourcing applied in all modules incl. simple ones (e.g. Administration) - reviewer may question
+    uniform complexity-stage tactics.
+true_negatives: []

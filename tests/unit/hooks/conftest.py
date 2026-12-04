@@ -117,7 +117,7 @@ def make_env(data_dir: Path) -> EnvFactory:
                 raise ModuleNotFoundError(name)
             return importlib.import_module(name)
 
-        merged = {"CLAUDE_PLUGIN_DATA": str(data_dir), **(environ or {})}
+        merged = {"PRAGMATIC_ARCH_HOME": str(data_dir), **(environ or {})}
         return HookEnv(
             environ=merged,
             now=now,

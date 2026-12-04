@@ -63,12 +63,17 @@ class MessagingMetrics(TypedDict, total=False):
 
 
 class Deployable(TypedDict, total=False):
-    """One deployable unit."""
+    """One deployable unit.
+
+    ``sources`` lists every file that declares the unit when more than one does (for
+    example a compose service and a Kubernetes Deployment of the same application).
+    """
 
     name: str
     kind: str
     path: str
     replicas: int | None
+    sources: list[str]
 
 
 class DeploymentMetrics(TypedDict, total=False):
@@ -82,10 +87,15 @@ class DeploymentMetrics(TypedDict, total=False):
 
 
 class ReleaseMetrics(TypedDict, total=False):
-    """``release`` analyzer (Step 5)."""
+    """``release`` analyzer (Step 5).
+
+    ``deploy_strategy_evidence`` names where the detected strategy was read (file and
+    setting), as ``automation_evidence`` does for the automation level.
+    """
 
     ci_systems: list[str]
     deploy_strategy: str | None
+    deploy_strategy_evidence: list[str]
     automation: str
     automation_evidence: list[str]
     partial: bool

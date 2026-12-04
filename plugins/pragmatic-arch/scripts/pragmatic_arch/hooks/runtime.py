@@ -13,7 +13,7 @@ skips buffered output, so a killed hook never prints half a decision. Handlers g
 softer deadline (:data:`SOFT_BUDGET_SHARE` of the budget) to skip optional checks.
 
 Every fail-open exit except a terminal stdin (bad input, handler exception, watchdog
-timeout) overwrites ``<plugin data>/state/last-error.json`` (redacted, atomic) so
+timeout) overwrites ``<plugin home>/state/last-error.json`` (redacted, atomic) so
 ``pa doctor`` can explain a silent hook.
 
 Examples:

@@ -1,0 +1,25 @@
+{
+  "name": "fernleaf-platform",
+  "private": true,
+  "description": "Fernleaf online plant nursery: orders, inventory and payments services",
+  "workspaces": [
+    "common/models",
+    "services/orders",
+    "services/inventory",
+    "services/payments"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces --if-present",
+    "migrate": "for f in db/migrations/*.sql; do psql \"$DATABASE_URL\" -f \"$f\"; done"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^0.10.5",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^20.12.7",
+    "@types/pg": "^8.11.5",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+  }
+}

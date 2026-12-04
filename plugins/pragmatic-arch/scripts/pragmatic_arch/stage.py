@@ -14,8 +14,13 @@ so :func:`assess` combines
 * optional answers (``pa stage --answers FILE.json``) holding the business numbers.
 
 Without answers the confidence is capped at ``medium`` (R3 §2: repository metrics are
-proxies). Every signal says which stage it points to, how much it weighs, where it came
-from and whether its threshold is the book's or a plugin default.
+proxies). Some repository facts show where the architecture already stands, so they are
+read as position markers. An in-process event bus without outbox/inbox is the stage-1
+design. Outbox plus inbox on that bus is the stage-2 move. Coupled deployables mean the
+stage-3 extraction already happened, unless the over-engineering score says it came too
+early. A high "too trivial for too long" score is maintainability pressure. Every signal
+says which stage it points to, how much it weighs, where it came from and whether its
+threshold is the book's or a plugin default.
 
 The stage follows the driver under the most pressure. This tie-break is a plugin
 addition, labelled as such in the output: performance → stage 3, maintainability caused
@@ -560,6 +565,9 @@ class Observations:
         cycles: Module dependency cycles.
         deployables: Deployable units.
         infra: Infrastructure components and brokers.
+        transport: Async transport (``in-process``, ``external`` or ``none``), when known.
+        outbox: An outbox table or pattern exists.
+        inbox: An inbox table or pattern exists.
         shape: Test shape label.
         complex_methods: Methods over the conditional threshold.
         rule_counts: Findings per rule id.
@@ -576,6 +584,9 @@ class Observations:
     cycles: tuple[tuple[str, ...], ...] = ()
     deployables: int | None = None
     infra: tuple[str, ...] = ()
+    transport: str | None = None
+    outbox: bool = False
+    inbox: bool = False
     shape: str | None = None
     complex_methods: int | None = None
     rule_counts: Mapping[str, int] = field(default_factory=dict)
@@ -606,11 +617,13 @@ def observe(report: Report) -> Observations:
     modules = report.metrics("modules")
     history = report.metrics("history")
     deployment = report.metrics("deployment")
+    messaging = report.metrics("messaging")
     shape = report.metrics("tests_shape").get("shape")
+    transport = messaging.get("transport")
     findings = report.findings
     names = _metric_names(modules.get("module_loc")) or _metric_names(modules.get("modules"))
     infra = (*_metric_names(deployment.get("infra_components")),)
-    infra += _metric_names(report.metrics("messaging").get("brokers"))
+    infra += _metric_names(messaging.get("brokers"))
     return Observations(
         analyzers=frozenset(r.analyzer for r in report.results if r.metrics),
         authors=_metric_int(history, "active_authors_90d"),
@@ -621,6 +634,9 @@ def observe(report: Report) -> Observations:
         cycles=_metric_cycles(modules.get("cycles")),
         deployables=_metric_int(deployment, "deployable_count"),
         infra=tuple(sorted(set(infra))),
+        transport=transport if isinstance(transport, str) else None,
+        outbox=messaging.get("outbox_present") is True,
+        inbox=messaging.get("inbox_present") is True,
         shape=shape if isinstance(shape, str) else None,
         complex_methods=_metric_int(report.metrics("domain_model"), "complex_methods"),
         rule_counts=Counter(f.rule_id for f in findings),
@@ -877,10 +893,39 @@ def _structure_signals(inp: Inputs) -> Iterable[Signal]:
         count = obs.count(rule)
         if count:
             yield Signal(sid, count, 2, weight, "repo", f"{count} x {text}", category, _ADDED)
-    dual = obs.count("MSG-DUAL-WRITE", "MSG-NO-IDEMPOTENCY")
-    if dual:
-        text = f"{dual} message flow(s) without outbox/inbox or idempotency"
-        yield Signal("unreliable-messaging", dual, 2, 0.5, "repo", text, "Communication", _ADDED)
+
+
+def _messaging_signals(inp: Inputs) -> Iterable[Signal]:
+    """Async messaging compared with the book's per-stage designs.
+
+    Book Step 7 stage 1 sends async events over an in-memory queue. Stage 2 adds outbox and
+    inbox once lost events reach dozens a day, which only the business can report. So an
+    in-process bus without them is the stage-1 design, not unreliable messaging. Once
+    messages cross processes (an external broker), a missing outbox/inbox does count.
+
+    Args:
+        inp: Rule inputs.
+
+    Yields:
+        A stage-1 note, a stage-2 marker or a stage-2 communication problem.
+    """
+    obs = inp.obs
+    unreliable = obs.count("MSG-DUAL-WRITE", "MSG-NO-IDEMPOTENCY")
+    if obs.transport == "in-process":
+        if obs.outbox and obs.inbox:
+            text = "in-process bus protected by outbox and inbox (book stage-2 communication)"
+            yield Signal("outbox-inbox", True, 2, 0.5, "repo", text, None, _ADDED)
+        else:
+            text = (
+                "async events on an in-process bus (book stage-1 design: add outbox/inbox "
+                "once lost events reach dozens a day)"
+            )
+            yield Signal("in-process-bus", unreliable, 1, 1.0, "repo", text)
+    elif unreliable:
+        text = f"{unreliable} message flow(s) without outbox/inbox or idempotency"
+        yield Signal(
+            "unreliable-messaging", unreliable, 2, 0.5, "repo", text, "Communication", _ADDED
+        )
 
 
 def _churn_signals(inp: Inputs) -> Iterable[Signal]:
@@ -928,17 +973,6 @@ def _domain_signals(inp: Inputs) -> Iterable[Signal]:
     if multi:
         text = f"{multi} handler(s) change several aggregates in one transaction"
         yield Signal("multi-aggregate", multi, 4, 0.5, "repo", text, "Code structure", _ADDED)
-
-
-SIGNAL_RULES: tuple[SignalRule, ...] = (
-    _team_signals,
-    _answer_signals,
-    _load_signals,
-    _structure_signals,
-    _churn_signals,
-    _domain_signals,
-)
-"""Signal rules (Registry, Strategy); each is a pure function of :class:`Inputs`."""
 
 
 # --------------------------------------------------------------------------- scores
@@ -1008,6 +1042,25 @@ def _over_engineering(inp: Inputs) -> Score:
     return _score(parts)
 
 
+def _test_gap(obs: Observations) -> str | None:
+    """Name the test-suite gap that counts toward "too trivial for too long".
+
+    The shape label needs a minimum sample (smaller suites are ``insufficient-data``), but
+    the tests analyzer still reports an inverted or missing suite as a finding.
+
+    Args:
+        obs: Observations.
+
+    Returns:
+        ``none`` or ``inverted``; ``None`` when the suite shows neither.
+    """
+    if obs.shape in {"none", "inverted"}:
+        return obs.shape
+    if obs.count("TST-INVERTED"):
+        return "inverted"
+    return "none" if obs.count("TST-NONE") else None
+
+
 def _under_evolution(inp: Inputs) -> Score:
     """Score "too trivial for too long" (book Step 7 pitfall, about a third of projects).
 
@@ -1022,17 +1075,18 @@ def _under_evolution(inp: Inputs) -> Score:
     people = team if team is not None else obs.authors
     rpm = obs.releases_per_month
     no_modules = obs.analyzers >= {"modules"} and len(obs.module_names) <= 1
+    # The history analyzer flags rare releases even when no tag exists to compute a rate.
+    rare = (rpm is not None and rpm < 1) or bool(obs.count("HIS-CADENCE"))
+    cadence = f"{rpm:g} releases a month" if rpm is not None else "rare or no release tags"
+    tests = _test_gap(obs)
     parts = [
         (0.25 * (no_modules and (people or 0) >= 8), f"no module boundaries for {people} people"),
         (0.2 * bool(obs.cycles), "module dependency cycles"),
         (0.15 * (obs.count(*_BOUNDARY_RULES) >= 3), "imports bypass module boundaries"),
         (0.15 * bool(obs.count("MOD-GOD-MODULE")), "a god module"),
         (0.1 * (obs.count("HIS-HOTSPOT") >= 3), "several churn hotspots"),
-        (0.15 * (rpm is not None and rpm < 1), f"{rpm or 0:g} releases a month"),
-        (
-            0.15 * (obs.shape in {"none", "inverted"} or bool(obs.count("TST-NONE"))),
-            f"test shape: {obs.shape or 'none'}",
-        ),
+        (0.15 * rare, cadence),
+        (0.15 * (tests is not None), f"test shape: {tests}"),
         (0.1 * bool(obs.count("REL-NO-CI")), "no CI pipeline"),
         (0.1 * bool(obs.category_counts.get("no-adr", 0)), "no decision log"),
         (0.1 * bool(obs.count("HIS-COCHANGE")), "change coupling between modules"),
@@ -1042,6 +1096,55 @@ def _under_evolution(inp: Inputs) -> Score:
         ),
     ]
     return _score(parts)
+
+
+def _position_signals(inp: Inputs) -> Iterable[Signal]:
+    """Where the architecture already stands on the book's map (plugin proxies).
+
+    * Two or more deployables coupled by a shared database or synchronous calls have
+      already taken the stage-3 step (extracting deployment units). That holds unless the
+      over-engineering score says the split came too early ("too complex from the start":
+      a small team or low load). Then the pitfall advice applies and the stage stays with
+      the pressure.
+    * A high "too trivial for too long" score puts the maintainability driver at its worst
+      level, the same level the drivers snapshot shows. Under the tie-break that is
+      maintainability from code organisation, so stage 2. The book's remedy for that
+      pitfall is the move to stage 2.
+
+    Args:
+        inp: Rule inputs.
+
+    Yields:
+        A stage-3 and/or a stage-2 signal.
+    """
+    obs = inp.obs
+    units = obs.deployables or 0
+    coupled = obs.count("DEP-DISTRIBUTED-MONOLITH", "DEP-SYNC-CHAIN")
+    if units >= 2 and coupled and _over_engineering(inp).level in {"none", "low"}:
+        text = (
+            f"{units} coupled deployment units already run apart (book stage-3 step: "
+            "extraction); stage 1 assumes one unit"
+        )
+        yield Signal("distributed", units, 3, 1.0, "repo", text, "Deployment strategy", _ADDED)
+    under = _under_evolution(inp)
+    if under.level == "high":
+        text = "too trivial for too long (book Step 7 pitfall): " + "; ".join(under.evidence)
+        yield Signal(
+            "too-trivial-for-too-long", under.score, 2, 1.0, "repo", text, "Code structure", _ADDED
+        )
+
+
+SIGNAL_RULES: tuple[SignalRule, ...] = (
+    _team_signals,
+    _answer_signals,
+    _load_signals,
+    _structure_signals,
+    _messaging_signals,
+    _churn_signals,
+    _domain_signals,
+    _position_signals,
+)
+"""Signal rules (Registry, Strategy); each is a pure function of :class:`Inputs`."""
 
 
 # --------------------------------------------------------------------------- modules
@@ -1520,6 +1623,27 @@ def _plan(
     a, obs = inp.answers, inp.obs
     if stage == 3:
         hot = _hot(a, obs)
+        if any(s.signal == "distributed" for s in signals):
+            extract = (
+                "The units already run apart: make each one independent (a versioned "
+                "building-blocks package with plumbing only, an external broker with "
+                "outbox/inbox, no direct HTTP between units), or fold back the units the "
+                "migration P&L (`pa economics payback`) does not justify."
+            )
+            deploy = (
+                "Decouple the deployed units (own data, broker, versioned package) or fold "
+                "back those the P&L does not justify"
+            )
+        else:
+            extract = (
+                f"Run the migration P&L (`pa economics payback`) before extracting {hot}; "
+                "extract it only if the savings repay the migration (versioned "
+                "building-blocks package, external broker with outbox/inbox, no direct HTTP "
+                "between units)."
+            )
+            deploy = (
+                f"Extract {hot} into its own deployment unit only if the migration P&L pays back"
+            )
         return [
             "Measure latency percentiles per component (API, database, broker) to find the "
             "real bottleneck before changing anything.",
@@ -1527,18 +1651,13 @@ def _plan(
             "for I/O-bound work.",
             "Walk the database ladder: indexes, query review, read replicas, partitioning, "
             "sharding; add a cache last.",
-            f"Run the migration P&L (`pa economics payback`) before extracting {hot}; extract "
-            "it only if the savings repay the migration (versioned building-blocks package, "
-            "external broker with outbox/inbox, no direct HTTP between units).",
+            extract,
         ], [
             DecisionRow(
                 "Performance",
                 "Measure the bottleneck, size the API, walk the DB ladder; cache last",
             ),
-            DecisionRow(
-                "Deployment strategy",
-                f"Extract {hot} into its own deployment unit only if the migration P&L pays back",
-            ),
+            DecisionRow("Deployment strategy", deploy),
         ]
     if stage == 4:
         target = _complex_module(a, per_module)
@@ -1794,6 +1913,13 @@ def assess(
             0,
             "React at the first rise in problems: schedule MVP-debt repayment "
             "and prepare the move to stage 2 (no big-bang rewrite).",
+        )
+    elif under.level == "high" and stage == 2:
+        actions.insert(
+            0,
+            "Repay the MVP debt step by step, no big-bang rewrite (book pitfall: too "
+            "trivial for too long): CI and tests first, then break the cycles and draw "
+            "module boundaries before splitting projects.",
         )
     missing = _missing_answers(inp)
     if not parsed.given:

@@ -32,7 +32,7 @@ contract. This command only orchestrates; it runs in the main thread (no agents)
   `{"docs_dir": "docs/architecture"}`, plus `adr_dir` only when an existing ADR folder was found
   (`docs/adr/`, `docs/decisions/`, `doc/adr/`, `adr/`). Never overwrite an existing file.
 - `.gitignore`: add `.pragmatic-arch/cache/` only if that folder exists (old versions wrote the
-  review cache there; it now lives in the plugin data dir). Never ignore
+  review cache there; it now lives in the plugin home outside the repo). Never ignore
   `.pragmatic-arch/baseline.json` — the team shares the baseline.
 - Start the decision log now — the book keeps it from day one, not from Step 7:
   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/pa" adr init` (writes `0001-record-architecture-decisions`).

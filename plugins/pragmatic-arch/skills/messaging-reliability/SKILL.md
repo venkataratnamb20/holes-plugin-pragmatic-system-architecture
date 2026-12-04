@@ -1,6 +1,6 @@
 ---
 name: messaging-reliability
-description: "Use when modules or services talk through events, queues or a broker (Kafka, RabbitMQ, SQS, Service Bus, Celery), or when choosing sync vs async, delivery guarantees, outbox/inbox, idempotent consumers, retries or dead-letter queues. Per-stack templates."
+description: "Use when modules or services talk through events, queues or a broker (Kafka, RabbitMQ, SQS, Service Bus, Celery), or when choosing sync vs async, delivery guarantees, outbox/inbox, idempotent consumers, retries or dead-letter queues."
 user-invocable: false
 ---
 

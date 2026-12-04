@@ -144,6 +144,62 @@ def test_given_code_and_messaging_pressure_when_assessed_then_stage2_actions(
     assert areas == ["Code structure", "Team structure", "Communication"]
 
 
+def test_given_healthy_modular_monolith_when_assessed_then_stage1(
+    make_report: MakeReport, make_finding: Finder
+) -> None:
+    # The book's own stage-1 design: one unit, module folders, an in-process event bus.
+    findings = (
+        *(make_finding("MSG-DUAL-WRITE") for _ in range(4)),
+        make_finding("MSG-NO-IDEMPOTENCY"),
+    )
+    metrics = {
+        "modules": {"module_loc": {"billing": 1, "loans": 1}, "cycles": [["billing", "loans"]]},
+        "messaging": {"transport": "in-process", "outbox_present": True, "inbox_present": False},
+        "deployment": {"deployable_count": 1},
+    }
+    result = assess(make_report(metrics, findings), Config(), blocks={})
+    assert result.stage == 1
+    assert result.pressure["maintainability"] == 0.5
+
+
+def test_given_split_services_when_assessed_then_stage3_with_decoupling_action(
+    make_report: MakeReport, make_finding: Finder
+) -> None:
+    findings = (
+        make_finding("DEP-DISTRIBUTED-MONOLITH"),
+        *(make_finding("DEP-SYNC-CHAIN") for _ in range(2)),
+        *(make_finding("MSG-DUAL-WRITE") for _ in range(2)),
+    )
+    metrics = {
+        "deployment": {"deployable_count": 3, "infra_components": ["kubernetes", "rabbitmq"]},
+        "messaging": {"transport": "external", "brokers": ["rabbitmq"]},
+    }
+    result = assess(make_report(metrics, findings), Config(), blocks={})
+    assert (result.stage, result.focus_driver) == (3, "performance")
+    assert result.over_engineering.level == "low"
+    assert result.next_actions[3].startswith("The units already run apart: make each one")
+    assert result.record.decisions[1].decision.startswith("Decouple the deployed units")
+    assert not any("before extracting" in a for a in result.next_actions)
+
+
+def test_given_big_ball_of_mud_when_assessed_then_stage2_debt_first(
+    make_report: MakeReport, make_finding: Finder
+) -> None:
+    findings = tuple(
+        make_finding(rule) for rule in ("TST-INVERTED", "HIS-CADENCE", "REL-NO-CI", "HOL-NO-ADR")
+    )
+    metrics = {
+        "modules": {"cycles": [["app", "billing"]]},
+        "history": {"active_authors_90d": 3},
+        "tests_shape": {"shape": "insufficient-data"},
+        "deployment": {"deployable_count": 1},
+    }
+    result = assess(make_report(metrics, findings), Config(), blocks={})
+    assert (result.stage, result.under_evolution.level) == (2, "high")
+    assert result.next_actions[0].startswith("Repay the MVP debt step by step")
+    assert result.record.drivers["maintainability"].level == "low"
+
+
 def test_given_messaging_only_when_assessed_then_no_code_actions(make_report: MakeReport) -> None:
     result = assess(make_report(), Config(), {"lost_events_per_day": 50}, blocks={})
     assert result.next_actions[0].startswith("Add outbox and inbox")

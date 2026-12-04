@@ -16,7 +16,7 @@ from pragmatic_arch.hooks import runtime, state, user_prompt
 
 EVENTS = tuple(runtime.EVENTS)
 DATA_DIR = Path(tempfile.mkdtemp(prefix="pa-hook-props-"))
-ENV = {"CLAUDE_PLUGIN_DATA": str(DATA_DIR), "PRAGMATIC_ARCH_NOW": "2026-01-15T12:00:00Z"}
+ENV = {"PRAGMATIC_ARCH_HOME": str(DATA_DIR), "PRAGMATIC_ARCH_NOW": "2026-01-15T12:00:00Z"}
 TOP_KEYS = frozenset({"hookSpecificOutput", "decision", "reason", "systemMessage"})
 INNER_KEYS = frozenset(
     {"hookEventName", "additionalContext", "permissionDecision", "permissionDecisionReason"}

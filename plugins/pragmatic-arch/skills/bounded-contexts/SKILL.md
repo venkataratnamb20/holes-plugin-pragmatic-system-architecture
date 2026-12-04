@@ -1,6 +1,6 @@
 ---
 name: bounded-contexts
-description: "Use when splitting a domain into core/supporting/generic subdomains or bounded contexts, deciding build vs buy, or drawing a context map (upstream/downstream, ACL, shared kernel, open host). Writes and validates context-map.json; renders Mermaid."
+description: "Use when splitting a domain into core/supporting/generic subdomains or bounded contexts, deciding build vs buy, or drawing a context map (upstream/downstream, ACL, shared kernel, open host). Writes and validates context-map.json."
 user-invocable: false
 ---
 

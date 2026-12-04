@@ -63,9 +63,7 @@ MyBatis.
 
 **Fix sketch.**
 ```python
-cursor.execute(
-    "SELECT * FROM transactions WHERE customer_id = %s", (customer_id,)
-)
+cursor.execute("SELECT * FROM transactions WHERE customer_id = %s", (customer_id,))
 ```
 
 ## Other injection — category `security-other` (plugin addition)

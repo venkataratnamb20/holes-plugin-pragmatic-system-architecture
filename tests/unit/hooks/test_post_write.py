@@ -429,3 +429,51 @@ def test_infra_helper_results_are_normalised(make_repo: MakeRepo, make_env, kit)
     target = _write(root, "compose.yml", "x\n")
     output = pw.handle(_edit(target), make_env(modules=modules))
     assert output.text.count("INFO infra addition") == pw.MAX_ITEMS
+
+
+def test_boundary_check_uses_the_declared_module_map_from_discovery(
+    make_repo: MakeRepo, make_env, fakes
+) -> None:
+    from pragmatic_arch.lang.discovery import DEFAULT_PUBLIC
+
+    config = {"modules": [*MODULES_CFG["modules"], {"name": "orders", "paths": ["src/orders/**"]}]}
+    root = _project(make_repo, config)
+    target = _write(root, "src/billing/a.py", "from catalog.internal import x\n")
+    assert pw.handle(_edit(target), make_env(modules=fakes.modules())) is not None
+    call = next(c for c in fakes.calls if c[0] == "check_file")
+    module_map = call[2]["modules"]
+    assert module_map.public["orders"] == DEFAULT_PUBLIC  # same defaults as `pa review`
+    assert module_map.public["billing"] == ("api.py",)
+
+
+def test_boundary_check_is_skipped_when_discovery_is_unavailable(
+    make_repo: MakeRepo, make_env, fakes, kit
+) -> None:
+    root = _project(make_repo, MODULES_CFG)
+    target = _write(root, "src/billing/a.py", "from catalog.internal import x\n")
+    broken = {**fakes.modules(), fx.DISCOVERY: kit.module(fx.DISCOVERY)}
+    assert pw.handle(_edit(target), make_env(modules=broken)) is None
+    assert "check_file" not in fakes.names()
+
+
+def test_board_and_story_edits_are_linted_with_the_workshop_linter(
+    make_repo: MakeRepo, make_env, fakes
+) -> None:
+    root = _project(make_repo)
+    board = _write(root, "docs/billing.board.md", "## Lane: A\nE: send invoice\n")
+    output = pw.handle(_edit(board), make_env(modules=fakes.modules()))
+    assert output.text.splitlines()[1].startswith("- MEDIUM ES-NOT-PAST-TENSE L2:")
+    plain = _write(root, "docs/notes.md", "## Lane: A\nE: send invoice\n")
+    assert pw.handle(_edit(plain), make_env(modules=fakes.modules())) is None
+
+
+def test_board_lint_is_skipped_when_the_workshop_linter_is_unavailable(
+    make_repo: MakeRepo, make_env, fakes, kit
+) -> None:
+    root = _project(make_repo)
+    story = _write(root, "docs/visit.STORY.md", "1. Patient calls the Front desk\n")
+    broken = {**fakes.modules(), fx.WORKSHOP: kit.module(fx.WORKSHOP)}
+    assert pw.handle(_edit(story), make_env(modules=broken)) is None
+    board = _write(root, "docs/a.board.md", "## Lane: A\nE: send invoice\n")
+    odd = {**fakes.modules(), fx.WORKSHOP: kit.module(fx.WORKSHOP, lint_document=lambda *_a: 3)}
+    assert pw.handle(_edit(board), make_env(modules=odd)) is None

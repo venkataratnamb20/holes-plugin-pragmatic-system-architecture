@@ -188,9 +188,12 @@ Nothing is written without a command you ran; hooks never write into the reposit
 | `architecture-decision-log/NNNN-title.md` (or your existing `docs/adr/`, `docs/decisions/`, `adr/`) | `start`, `adr`, and the step commands that record decisions |
 | `.pragmatic-arch/baseline.json` | only `pa scan --baseline write` (share it with your team) |
 
-The review cache and hook session state live in the plugin data directory
-(`~/.claude/plugins/data/pragmatic-arch-pragmatic-arch-marketplace/`), never in your repository,
-so a cloned repository cannot plant text that a hook would show the model.
+The review cache and hook session state live in the plugin home, never in your repository, so
+a cloned repository cannot plant text that a hook would show the model. The plugin home is
+`$PRAGMATIC_ARCH_HOME` when set, otherwise `~/.local/share/pragmatic-arch` (Linux, or
+`$XDG_DATA_HOME/pragmatic-arch`), `~/Library/Application Support/pragmatic-arch` (macOS) or
+`%LOCALAPPDATA%\pragmatic-arch` (Windows). Hooks and `pa` commands resolve the same directory;
+`/pragmatic-arch:doctor` prints it. Delete it to clear the cache.
 
 ## Privacy
 

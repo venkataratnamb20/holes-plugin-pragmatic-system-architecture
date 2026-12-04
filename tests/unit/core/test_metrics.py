@@ -7,10 +7,12 @@ from typing import get_type_hints
 from pragmatic_arch.analyzers import ANALYZER_MODULES
 from pragmatic_arch.core.metrics import (
     METRICS_TYPES,
+    Deployable,
     Dora,
     HistoryMetrics,
     ModuleVerdict,
     ProcessCoverage,
+    ReleaseMetrics,
     ShapeProfile,
     unknown_keys,
 )
@@ -97,3 +99,13 @@ def test_tests_shape_extras_are_declared() -> None:
 def test_messaging_transport_keys_are_declared() -> None:
     metrics = {"in_process_buses": ["mediatr"], "transport": "in-process", "brokers": []}
     assert unknown_keys("messaging", metrics) == ()
+
+
+def test_release_strategy_evidence_and_deployable_sources_are_declared() -> None:
+    evidence = ["k8s/app.yaml: strategy RollingUpdate"]
+    assert unknown_keys("release", {"deploy_strategy_evidence": evidence}) == ()
+    assert get_type_hints(ReleaseMetrics)["deploy_strategy_evidence"] == list[str]
+    assert "sources" in Deployable.__optional_keys__
+    assert get_type_hints(Deployable)["sources"] == list[str]
+    unit: Deployable = {"name": "app", "kind": "compose", "sources": ["compose.yml"]}
+    assert unknown_keys("deployment", {"deployables": [unit]}) == ()

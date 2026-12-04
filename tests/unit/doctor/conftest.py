@@ -208,4 +208,5 @@ def probes() -> doctor.Probes:
         build_parser=build_fake_parser,
         hook_dry_run=lambda _project, _env: (doctor.HookRun("stop", 0.01),),
         now=lambda: datetime(2026, 12, 4, tzinfo=timezone.utc),
+        self_checks=lambda _parser: (),
     )

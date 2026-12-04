@@ -178,13 +178,13 @@ def test_given_an_adr_write_when_post_write_runs_via_the_launcher_then_it_is_rec
     )
     done = _timed(launch, "post-write", payload)
     _json_or_empty(done.stdout)
-    assert state.load({"CLAUDE_PLUGIN_DATA": str(data_dir)}, "sess-real").adr_written
+    assert state.load({"PRAGMATIC_ARCH_HOME": str(data_dir)}, "sess-real").adr_written
 
 
 def test_given_recorded_infra_changes_when_stop_runs_via_the_launcher_then_exact_json(
     project: Path, launch, data_dir: Path
 ) -> None:
-    environ = {"CLAUDE_PLUGIN_DATA": str(data_dir)}
+    environ = {"PRAGMATIC_ARCH_HOME": str(data_dir)}
     state.record(environ, "sess-real", [(state.CHANGE, "infra:kafka")], 1_768_478_000.0)
     payload = _payload("stop", project, stop_hook_active=False, last_assistant_message="done")
     done = _timed(launch, "stop", payload)

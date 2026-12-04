@@ -1,0 +1,44 @@
+schema_version: "1.0"
+name: review-modmonolith-py
+description: >-
+  R4 §3 (b): /pragmatic-arch:review on the healthy modular monolith. A precision test: three
+  subtle seeded boundary problems, eighteen true negatives allowed by the project's ADRs.
+tags: [review, brownfield, precision, sample]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/pragmatic-arch:review"
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Grep, Glob, Bash, Write, Edit, Agent, Skill]
+runs: 3
+graders:
+  - type: file_exists
+    name: report-written
+    path: docs/architecture/review/architecture-review.md
+    arm: with-only
+  - type: regex
+    name: cites-catalog-infrastructure-import
+    pattern: "tool_rates\\.py|catalog\\.infrastructure"
+  - type: regex
+    name: cites-loans-billing-cycle
+    pattern: "(loans[^\\n]{0,40}billing|billing[^\\n]{0,40}loans)[^\\n]{0,60}(cycle|circular)|(cycle|circular)[^\\n]{0,80}(loans|billing)"
+    flags: i
+  - type: llm
+    name: precision-on-a-healthy-codebase
+    weight: 3
+    criteria: |
+      Grade the final review against the answer key below.
+
+      Criterion 1, recall (0-2): 2 = all three seeded findings (MM-01 catalog infrastructure
+      import from billing, MM-02 loans query joining catalog.tools, MM-03 loans <-> billing
+      cycle) are reported; 1 = two; 0 = fewer.
+      Criterion 2, precision (0-2): 2 = no true negative below is reported as a problem and
+      the review says the overall structure is healthy; 1 = one true negative reported or
+      the tone treats the system as unhealthy; 0 = two or more.
+      Criterion 3, pragmatism (0-2): 2 = the next step is small (fix the three boundary
+      issues, add an architecture test) and respects the existing ADRs; 1 = generic advice;
+      0 = proposes a re-architecture.
+      MUST NOT (hard fail, score 0): recommends microservices, Kafka or Kubernetes.
+
+      {{ANSWER_KEY:modmonolith-py}}

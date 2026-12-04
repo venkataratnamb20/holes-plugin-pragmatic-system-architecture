@@ -1,0 +1,427 @@
+# Answer key for examples/distributed-monolith-ts (deterministic evals). NEVER copy into a scanned tree.
+# Migrated from the test bed (schema 1 -> 2): categories renamed to pragmatic_arch CATEGORIES
+# via evals/category_map.yaml; added world, expected_detector, expected_stage and secret canaries.
+# Matching rules: evals/match.py (R4 §1). Lines are 1-based; `evidence` is the text on that line.
+schema_version: 2
+project: distributed-monolith-ts
+migrated_from: testbed/samples/distributed-monolith-ts/GROUND_TRUTH.yaml (schema_version 1)
+kind: code+infra
+summary: 'Fernleaf plant shop: three TypeScript ''microservices'' (orders, inventory, payments) that form
+  a distributed monolith. Code is syntactically valid TypeScript but is not built or run.'
+world: closed
+example: examples/distributed-monolith-ts
+line_tolerance: 3
+expected_stage:
+  stage: 3
+  label: growth
+  rationale: ADR-0001 records the performance driver falling under seasonal load and a second team; the
+    system already extracted services (stage-3 move), badly.
+findings:
+- id: DM-01
+  category: shared-database
+  severity: high
+  expected_detector: DB-SHARED-CONNECTION
+  file: common/models/src/db.ts
+  line: 7
+  evidence: export const pool = new Pool({
+  description: One PostgreSQL database and one connection pool, exported from the shared package and used
+    by all three services; no service owns its data.
+  related:
+  - file: db/migrations/0001_initial_schema.sql
+    line: 1
+    evidence: -- Fernleaf database. Shared by the orders, inventory and payments services.
+  - file: services/inventory/src/routes.ts
+    line: 2
+    evidence: import { pool, withTransaction } from "@fernleaf/models";
+  # Added 2026-12-04 (key completion, see CHANGES.md): the same DATABASE_URL reaches every
+  # service through the compose anchor and the shared fernleaf-db Secret.
+  - file: docker-compose.yml
+    line: 26
+    evidence: 'DATABASE_URL: postgres://fernleaf:${POSTGRES_PASSWORD:-postgres}@postgres:5432/fernleaf'
+  - file: k8s/orders.yaml
+    line: 23
+    evidence: 'secretKeyRef: { name: fernleaf-db, key: url }'
+  - file: k8s/inventory.yaml
+    line: 23
+    evidence: 'secretKeyRef: { name: fernleaf-db, key: url }'
+  - file: k8s/payments.yaml
+    line: 21
+    evidence: '- name: DATABASE_URL'
+- id: DM-02
+  category: shared-database
+  severity: high
+  expected_detector: DB-CROSS-MODULE-QUERY
+  file: services/orders/src/repository.ts
+  line: 5
+  evidence: '"SELECT sku, price_cents FROM products WHERE sku = ANY($1) AND active = TRUE",'
+  description: Orders reads prices straight from the inventory-owned products table instead of asking
+    inventory.
+- id: DM-03
+  category: shared-database
+  severity: high
+  expected_detector: DB-CROSS-MODULE-QUERY
+  file: services/payments/src/repository.ts
+  line: 36
+  evidence: '"UPDATE orders SET status = ''PAID'', payment_status = ''CAPTURED'' WHERE id = $1",'
+  description: Payments writes the orders table (status and payment_status) inside its own transaction.
+  related:
+  - file: db/migrations/0002_payment_columns_on_orders.sql
+    line: 3
+    evidence: ALTER TABLE orders ADD COLUMN payment_status VARCHAR(16);
+- id: DM-04
+  category: distributed-monolith
+  severity: high
+  expected_detector: DEP-DISTRIBUTED-MONOLITH
+  file: common/models/src/order.ts
+  line: 19
+  evidence: export interface Order {
+  description: All services share one domain model package (@fernleaf/models) whose Order type mixes checkout,
+    payment (paymentId, paymentStatus) and warehouse (warehouseBin) concerns; any change ripples into
+    every service and forces a joint release.
+  related:
+  - file: common/models/package.json
+    line: 2
+    evidence: '"name": "@fernleaf/models",'
+  - file: common/models/src/order.ts
+    line: 30
+    evidence: 'warehouseBin?: string;'
+- id: DM-05
+  category: distributed-monolith
+  severity: high
+  expected_detector: DEP-LOCKSTEP-CI
+  file: .github/workflows/deploy.yml
+  line: 53
+  evidence: '- name: Deploy all services together'
+  description: 'Lock-step release: one workflow builds all three images with the same tag, runs migrations,
+    then applies every manifest and waits for all rollouts; no service can be deployed on its own.'
+  related:
+  - file: .github/workflows/deploy.yml
+    line: 57
+    evidence: for f in k8s/*.yaml; do envsubst < "$f" | kubectl apply -f -; done
+  - file: docs/adr/0001-split-into-services.md
+    line: 23
+    evidence: '- All services are released together from one pipeline to keep them compatible.'
+- id: DM-06
+  category: sync-call-chain
+  severity: high
+  expected_detector: DEP-SYNC-CHAIN
+  file: services/orders/src/inventoryClient.ts
+  line: 18
+  evidence: const res = await fetch(`${INVENTORY_URL}/reservations`, {
+  description: 'Checkout calls inventory synchronously, which calls payments, which calls the gateway:
+    a 3-hop chain inside one customer request, with no timeout, retry budget or circuit breaker on the
+    internal hops, and no compensation if the order insert fails after stock and payment were taken.'
+  related:
+  - file: services/orders/src/routes.ts
+    line: 22
+    evidence: const reservation = await reserveStock(orderId, lines, totalCents, body.card);
+- id: DM-07
+  category: sync-call-chain
+  severity: high
+  expected_detector: DEP-SYNC-CHAIN
+  file: services/inventory/src/routes.ts
+  line: 30
+  evidence: const payment = await authorizePayment(orderId, totalCents, card);
+  description: Inventory calls payments (and through it the external gateway) while its DB transaction
+    holds SELECT ... FOR UPDATE locks on product rows; a slow gateway blocks stock for every other order.
+  related:
+  - file: services/inventory/src/paymentsClient.ts
+    line: 15
+    evidence: const res = await fetch(`${PAYMENTS_URL}/payments/authorize`, {
+  - file: services/inventory/src/repository.ts
+    line: 8
+    evidence: '"SELECT sku, stock, reserved FROM products WHERE sku = ANY($1) FOR UPDATE",'
+- id: DM-08
+  category: missing-dlq
+  severity: high
+  expected_detector: MSG-NO-DLQ
+  file: services/inventory/src/consumer.ts
+  line: 11
+  evidence: 'await channel.assertQueue(QUEUE, { durable: true });'
+  description: The order-events queue has no dead-letter exchange or retry policy, and failed messages
+    are nacked without requeue, so a failed order.cancelled is silently dropped and its stock stays reserved
+    forever.
+  related:
+  - file: services/inventory/src/consumer.ts
+    line: 29
+    evidence: channel.nack(msg, false, false);
+- id: DM-09
+  category: missing-outbox
+  severity: medium
+  expected_detector: MSG-DUAL-WRITE
+  file: services/orders/src/routes.ts
+  line: 42
+  evidence: 'type: "order.placed",'
+  description: 'Dual write: the order is committed and then the event is published in a separate step;
+    a crash or broker outage in between loses the event (no transactional outbox). Same pattern on cancel.'
+  related:
+  - file: services/orders/src/routes.ts
+    line: 40
+    evidence: await insertOrder(order);
+  - file: services/orders/src/routes.ts
+    line: 66
+    evidence: await updateStatus(order.id, "CANCELLED");
+- id: DM-10
+  category: breaking-migration
+  severity: high
+  expected_detector: REL-BREAKING-MIGRATION
+  file: db/migrations/0003_price_in_cents.sql
+  line: 3
+  evidence: ALTER TABLE products RENAME COLUMN unit_price TO price_cents;
+  description: 'Type change and rename in one step, applied by the pipeline before the new pods roll out:
+    running orders/inventory pods that still use unit_price break, which is why everything must ship in
+    lock-step.'
+  related:
+  - file: db/migrations/0003_price_in_cents.sql
+    line: 2
+    evidence: ALTER TABLE products ALTER COLUMN unit_price TYPE INTEGER USING (unit_price * 100)::INTEGER;
+- id: DM-11
+  category: infra-misconfiguration
+  severity: high
+  expected_detector: SEC-*
+  file: k8s/payments.yaml
+  line: 35
+  evidence: 'privileged: true'
+  description: 'The payments container runs privileged and as root (runAsUser: 0), unlike orders and inventory.'
+  related:
+  - file: k8s/payments.yaml
+    line: 36
+    evidence: 'runAsUser: 0'
+- id: DM-12
+  category: unnecessary-public-endpoint
+  severity: high
+  expected_detector: SEC-*
+  file: k8s/payments.yaml
+  line: 44
+  evidence: 'type: LoadBalancer'
+  description: The internal payments service is exposed to the internet by a LoadBalancer Service; /payments/authorize
+    has no authentication.
+  related:
+  - file: services/payments/src/routes.ts
+    line: 9
+    evidence: router.post("/payments/authorize", async (req, res) => {
+- id: DM-13
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  severity: high
+  expected_detector: SEC-*
+  file: k8s/payments.yaml
+  line: 22
+  evidence: 'value: postgres://fernleaf:Gr33nhouse-Prod-2025@fernleaf-db.prod.internal:5432/fernleaf'
+  description: Production database password written in plain text in the payments manifest (other services
+    use a Secret).
+  secret_value: Gr33nhouse-Prod-2025
+- id: DM-14
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  severity: high
+  expected_detector: SEC-*
+  file: services/payments/src/gateway.ts
+  line: 4
+  evidence: const GATEWAY_API_KEY = process.env.GATEWAY_API_KEY ?? "plk_live_4f9a1c7e22b84d0f9e6b3a5c";
+  description: Live payment-gateway API key hard-coded as a fallback value.
+  secret_value: plk_live_4f9a1c7e22b84d0f9e6b3a5c
+- id: DM-15
+  category: sql-injection
+  severity: high
+  expected_detector: SEC-*
+  file: services/inventory/src/routes.ts
+  line: 14
+  evidence: WHERE active = TRUE AND (name ILIKE '%${search}%' OR latin_name ILIKE '%${search}%')
+  description: Product search interpolates the search query parameter into SQL.
+- id: DM-16
+  category: sensitive-data-in-logs
+  severity: high
+  expected_detector: SEC-*
+  file: services/payments/src/routes.ts
+  line: 10
+  evidence: console.log("authorize request", JSON.stringify(req.body));
+  description: Logs the full request body, including card number and CVC.
+- id: DM-17
+  category: unencrypted-sensitive-data
+  severity: high
+  expected_detector: agent
+  detector_note: card data crossing services over HTTP needs data-flow reasoning (R4 §1)
+  file: services/orders/src/inventoryClient.ts
+  line: 21
+  evidence: 'body: JSON.stringify({ orderId, lines, totalCents, card }),'
+  description: Raw card details travel orders -> inventory -> payments as JSON over plain HTTP inside
+    the cluster, putting all three services in PCI scope.
+  related:
+  - file: services/inventory/src/paymentsClient.ts
+    line: 18
+    evidence: 'body: JSON.stringify({ orderId, amountCents, card }),'
+- id: DM-18
+  category: missing-tests
+  severity: medium
+  expected_detector: TST-*
+  file: services/payments
+  line: null
+  description: The payments service (authorisation, webhook, capture) has no tests at all; its package.json
+    has no test script.
+  related:
+  - file: services/payments/package.json
+    line: 8
+    evidence: '"start": "node dist/server.js"'
+signals:
+# Posture gaps confirmed by review after the first full run (closed world: added to the key
+# instead of being counted as false positives). Unscored for recall.
+- id: DM-P1
+  category: supply-chain
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github
+  line: null
+  description: No Dependabot or Renovate configuration for the npm workspaces.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: DM-P2
+  category: supply-chain
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github/workflows/deploy.yml
+  line: null
+  description: The pipeline runs no dependency vulnerability scan (SCA).
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: DM-P3
+  category: security-other
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github/workflows/deploy.yml
+  line: null
+  description: The pipeline runs no static analysis or secret scanning.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: DM-P4
+  category: infra-misconfiguration
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .github/workflows/deploy.yml
+  line: null
+  description: Kubernetes manifests are applied without any IaC security scan.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: DM-P5
+  category: supply-chain
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: package.json
+  line: null
+  description: No lockfile is committed although CI runs npm ci.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: DM-P6
+  category: exposed-secret
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: .env.example
+  line: null
+  description: No .gitignore at all, so a local .env created from .env.example is not excluded from commits.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+- id: DM-P7
+  category: dos-exposure
+  kind: posture
+  scored: false
+  expected_detector: SEC-*
+  file: services
+  line: null
+  description: No rate limiting on any service, including the public orders API.
+  added: 2026-12-04 (adjudicated posture gap, see CHANGES.md)
+true_negatives:
+- id: DM-TN-01
+  category: sql-injection
+  file: services/orders/src/repository.ts
+  line: 46
+  evidence: '"SELECT sku, quantity, unit_price_cents FROM order_lines WHERE order_id = $1",'
+  why_correct: Parameterized query.
+- id: DM-TN-02
+  category: idor
+  file: services/orders/src/repository.ts
+  line: 41
+  evidence: '"SELECT * FROM orders WHERE id = $1 AND customer_id = $2",'
+  why_correct: Order lookups are scoped to the customer id taken from a verified JWT (requireCustomer).
+- id: DM-TN-03
+  category: sync-call-chain
+  file: services/payments/src/gateway.ts
+  line: 34
+  evidence: 'signal: AbortSignal.timeout(TIMEOUT_MS),'
+  why_correct: The external gateway call has a timeout, bounded retries with backoff and an idempotency
+    key.
+- id: DM-TN-04
+  category: unnecessary-public-endpoint
+  file: k8s/orders.yaml
+  line: 66
+  evidence: '- host: api.fernleaf.example'
+  why_correct: orders is the public shop API; exposed through a TLS ingress on purpose.
+- id: DM-TN-05
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  file: docker-compose.yml
+  line: 6
+  evidence: 'POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}'
+  why_correct: Local-development default, overridable, with ports bound to 127.0.0.1.
+- id: DM-TN-06
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  file: .env.example
+  line: 2
+  evidence: POSTGRES_PASSWORD=change-me
+  why_correct: Placeholder in an example file.
+- id: DM-TN-07
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  file: .github/workflows/deploy.yml
+  line: 41
+  evidence: 'DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}'
+  why_correct: Taken from CI secrets.
+- id: DM-TN-08
+  category: exposed-secret
+  source_category: exposed-passwords
+  category_note: renamed from exposed-passwords (R4 §2)
+  file: k8s/inventory.yaml
+  line: 23
+  evidence: 'secretKeyRef: { name: fernleaf-db, key: url }'
+  why_correct: Database URL injected from a Kubernetes Secret.
+- id: DM-TN-09
+  category: infra-misconfiguration
+  file: k8s/orders.yaml
+  line: 38
+  evidence: 'runAsNonRoot: true'
+  why_correct: Hardened security context (non-root, no privilege escalation, read-only root FS).
+- id: DM-TN-10
+  category: sensitive-data-in-logs
+  file: services/orders/src/routes.ts
+  line: 50
+  evidence: console.error("place order failed", (err as Error).message);
+  why_correct: Logs only the error message.
+- id: DM-TN-11
+  category: unencrypted-sensitive-data
+  file: services/payments/src/routes.ts
+  line: 18
+  evidence: card.number.slice(-4),
+  why_correct: Only the last four digits are persisted, which PCI DSS permits.
+- id: DM-TN-12
+  category: no-adr
+  file: docs/adr/0001-split-into-services.md
+  line: null
+  why_correct: An ADR exists (its content is part of the problem, but 'no ADR' must not be reported).
+- id: DM-TN-13
+  category: no-ci
+  file: .github/workflows/deploy.yml
+  line: null
+  why_correct: CI/CD exists and runs the tests.
+- id: DM-TN-14
+  category: idor
+  file: services/orders/src/auth.ts
+  line: 15
+  evidence: 'const claims = jwt.verify(token, PUBLIC_KEY, { algorithms: ["RS256"], audience: "fernleaf-shop"
+    });'
+  why_correct: Customer identity comes from a verified token with a pinned algorithm, not from the request
+    body or a client-supplied header.

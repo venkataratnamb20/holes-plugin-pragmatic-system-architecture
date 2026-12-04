@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: fernleaf
+  labels: { app: orders }
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: orders }
+  template:
+    metadata:
+      labels: { app: orders }
+    spec:
+      containers:
+        - name: orders
+          image: ghcr.io/fernleaf/orders:${IMAGE_TAG}
+          ports:
+            - containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: fernleaf-db, key: url }
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef: { name: fernleaf-amqp, key: url }
+            - name: INVENTORY_URL
+              value: http://inventory.fernleaf.svc.cluster.local:3001
+            - name: AUTH_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef: { name: shop-auth, key: public-key }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 3000 }
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  namespace: fernleaf
+spec:
+  selector: { app: orders }
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop-api
+  namespace: fernleaf
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [api.fernleaf.example]
+      secretName: shop-api-tls
+  rules:
+    - host: api.fernleaf.example
+      http:
+        paths:
+          - path: /orders
+            pathType: Prefix
+            backend:
+              service:
+                name: orders
+                port: { number: 3000 }

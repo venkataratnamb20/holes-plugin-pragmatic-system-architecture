@@ -59,14 +59,19 @@ def test_at_most_ten_drugs() -> None:
 
 def test_rejects_adverse_interaction_with_current_drugs() -> None:
     with pytest.raises(DomainError, match="adverse"):
-        draft().add_drug(drug(2), by=DOCTOR, patient_drugs=frozenset({drug(1)}),
-                         interactions=Interactions(("D01", "D02")))
+        draft().add_drug(
+            drug(2),
+            by=DOCTOR,
+            patient_drugs=frozenset({drug(1)}),
+            interactions=Interactions(("D01", "D02")),
+        )
 
 
 def test_only_the_preparing_doctor_may_change_it() -> None:
     with pytest.raises(DomainError, match="preparing doctor"):
-        draft().add_drug(drug(1), by=OTHER_DOCTOR, patient_drugs=frozenset(),
-                         interactions=Interactions())
+        draft().add_drug(
+            drug(1), by=OTHER_DOCTOR, patient_drugs=frozenset(), interactions=Interactions()
+        )
 
 
 def test_provide_requires_valid_insurance() -> None:

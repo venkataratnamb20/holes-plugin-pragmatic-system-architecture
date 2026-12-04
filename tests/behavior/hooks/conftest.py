@@ -142,7 +142,7 @@ def run_event(data_dir: Path, analyzers: dict[str, types.ModuleType]) -> Runner:
 
         stdin = io.BytesIO(raw if raw is not None else json.dumps(payload).encode())
         out = io.StringIO()
-        env = {"CLAUDE_PLUGIN_DATA": str(data_dir), "PRAGMATIC_ARCH_NOW": NOW, **(environ or {})}
+        env = {"PRAGMATIC_ARCH_HOME": str(data_dir), "PRAGMATIC_ARCH_NOW": NOW, **(environ or {})}
         started = time.monotonic()
         code = runtime.run_hook(
             runtime.load_handler(event),
@@ -173,7 +173,7 @@ def launch(data_dir: Path, tmp_path: Path) -> Callable[..., subprocess.Completed
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(tmp_path / "home"),
-            "CLAUDE_PLUGIN_DATA": str(data_dir),
+            "PRAGMATIC_ARCH_HOME": str(data_dir),
             "PRAGMATIC_ARCH_NOW": NOW,
             "PRAGMATIC_ARCH_PYTHON": sys.executable,
             **(environ or {}),

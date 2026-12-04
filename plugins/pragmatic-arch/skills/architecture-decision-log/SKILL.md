@@ -1,6 +1,6 @@
 ---
 name: architecture-decision-log
-description: "Use when a technology or architecture decision is made, questioned ('why did we pick X?') or reversed, or the user says 'record this', 'ADR'. Writes immutable book-format ADRs in architecture-decision-log/ (or the detected ADR dir), supersedes instead of editing, links drivers. `pa adr`."
+description: "Use when a technology or architecture decision is made, questioned ('why did we pick X?') or reversed, or the user says 'record this' or 'ADR'. Writes immutable ADRs in the decision log, supersedes instead of editing, links drivers. `pa adr`."
 user-invocable: false
 ---
 

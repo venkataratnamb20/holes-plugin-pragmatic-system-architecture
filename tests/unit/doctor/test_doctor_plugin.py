@@ -18,7 +18,7 @@ P = "plugins/pragmatic-arch"
 
 def _checks(root: Path, probes: Probes, project: Path | None = None) -> dict[str, Check]:
     report = doctor.run(
-        root, project or root, {"CLAUDE_PLUGIN_DATA": str(root / "_data")}, probes=probes
+        root, project or root, {"PRAGMATIC_ARCH_HOME": str(root / "_data")}, probes=probes
     )
     return {c.id: c for c in report.checks}
 
@@ -350,3 +350,78 @@ def test_given_report_when_counted_then_ok_reflects_failures() -> None:
     assert "… 5 more" in text
     assert text.endswith("Summary: 0 PASS, 0 WARN, 1 FAIL\n")
     assert doctor.report_text(DoctorReport("p", "q", ())).startswith("pragmatic-arch doctor")
+
+
+# --------------------------------------------------------------------------- self-checks
+
+
+def test_given_self_check_problems_when_checked_then_fail_with_details(
+    make_plugin: MakePlugin, probes: Probes
+) -> None:
+    root = make_plugin()
+    ok = _plugin_check(root, probes, "plugin.self-checks")
+    assert (ok.status, ok.message) == (PASS, "built-in self-checks pass")
+    seen: list[object] = []
+
+    def failing(parser: object) -> tuple[str, ...]:
+        seen.append(parser)
+        return ("decide: book case gives microservices, not single-unit",)
+
+    check = _plugin_check(root, replace(probes, self_checks=failing), "plugin.self-checks")
+    assert check.status == FAIL
+    assert check.message == "1 self-check problem(s)"
+    assert check.details == ("decide: book case gives microservices, not single-unit",)
+    assert len(seen) == 1  # the context's parser is handed over
+    assert seen[0] is not None
+
+
+def test_given_the_real_cli_when_self_checks_run_then_every_probe_passes() -> None:
+    from pragmatic_arch import cli
+
+    assert doctor.run_self_checks(cli.build_parser(warn=lambda _m: None)) == ()
+
+
+def test_given_broken_parsers_and_helpers_when_self_checks_run_then_each_reported() -> None:
+    import argparse
+    import types
+
+    parser = argparse.ArgumentParser(prog="pa")
+    sub = parser.add_subparsers()
+    sub.add_parser("adr")  # registered without sub-commands or a handler
+    sla = sub.add_parser("sla").add_subparsers()
+    sla.add_parser("downtime").add_argument("--availability", required=True)
+    modules = {
+        "ok": types.SimpleNamespace(self_check=lambda: ()),
+        "bad": types.SimpleNamespace(self_check=lambda: ("drifted",)),
+        "boom": types.SimpleNamespace(self_check=lambda: 1 / 0),
+        "odd": types.SimpleNamespace(self_check=lambda: "not a tuple"),
+        "none": types.SimpleNamespace(),
+    }
+
+    def importer(name: str) -> object:
+        if name == "gone":
+            raise ImportError(name)
+        return modules[name]
+
+    problems = doctor.run_self_checks(
+        parser,
+        smoke=(("adr", "list"), ("sla", "downtime", "--availability", "99.9"), ("board", "x")),
+        helpers=(
+            ("ok", "self_check"),
+            ("bad", "self_check"),
+            ("boom", "self_check"),
+            ("odd", "self_check"),
+            ("none", "self_check"),
+            ("gone", "self_check"),
+        ),
+        import_module=importer,
+    )
+    assert problems == (
+        "pa adr list: does not parse",
+        "pa sla downtime --availability 99.9: no handler",
+        "bad.self_check: drifted",
+        "boom.self_check: ZeroDivisionError: division by zero",
+        "odd.self_check: returned str, not a tuple of problems",
+        "none.self_check: not available",
+        "gone.self_check: ImportError: gone",
+    )

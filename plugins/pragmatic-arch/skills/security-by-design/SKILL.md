@@ -1,6 +1,6 @@
 ---
 name: security-by-design
-description: "Use when writing or reviewing endpoints, authorization, file downloads, logging, SQL, HTML output, secrets, password storage, dependencies or infra config for security (IDOR, DoS, path traversal, XSS, SQLi, leaked secrets, supply chain), or when a pragmatic-arch security finding or pa-ignore needs explaining."
+description: "Use when writing or reviewing endpoints, authorization, file downloads, logging, SQL, HTML output, secrets, password storage, dependencies or infra config (IDOR, DoS, path traversal, XSS, SQLi, leaked secrets, supply chain), or when a security finding or pa-ignore needs explaining."
 user-invocable: false
 ---
 

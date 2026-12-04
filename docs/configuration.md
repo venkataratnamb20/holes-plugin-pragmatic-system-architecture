@@ -5,7 +5,7 @@ Everything works without configuration. Two optional files change behaviour:
 | File | Owner | Purpose |
 |---|---|---|
 | `.pragmatic-arch.json` at the project root | the repository's team | Paths, modules, rule selection, thresholds, hook tightening. Creating it also **opts the project in** to the advisory hooks. |
-| Organisation policy (`$PRAGMATIC_ARCH_POLICY` or `<plugin data>/policy.json`) | an administrator | Floors that no repository can lower. See [`admin-guide.md`](admin-guide.md). |
+| Organisation policy (`$PRAGMATIC_ARCH_POLICY` or `<plugin home>/policy.json`) | an administrator | Floors that no repository can lower. See [`admin-guide.md`](admin-guide.md). |
 
 User-level switches for the hooks (`hooks_enabled`, `hook_profile`) are plugin options, set
 in `/plugin` → pragmatic-arch → configure; see [`hooks.md`](hooks.md).
@@ -161,19 +161,42 @@ Applied in this order (first match wins):
 | `locked_rules` | list of rule ids or `fnmatch` patterns | These rules stay enabled even if `disabled_rules` names them (or a pattern covering them). |
 | `max_ignore_globs` | non-negative integer | Only the first N `ignore_paths` entries are honoured. |
 
-Location: the path in `$PRAGMATIC_ARCH_POLICY`, otherwise `policy.json` in the plugin data
-directory (`${CLAUDE_PLUGIN_DATA}`, falling back to `$XDG_DATA_HOME/pragmatic-arch` or
-`%LOCALAPPDATA%\pragmatic-arch` when the variable is not set). Unknown keys or invalid values
-are an error, reported by `doctor`; every adjustment the policy makes is listed in the config
-warnings.
+Location: the path in `$PRAGMATIC_ARCH_POLICY`, otherwise `policy.json` in the
+[plugin home](#plugin-home). Unknown keys or invalid values are an error, reported by
+`doctor`; every adjustment the policy makes is listed in the config warnings.
+
+## Plugin home
+
+The plugin keeps its own files (the review cache, hook session state, the last hook error
+and the organisation policy) in one per-user directory, never inside a repository:
+
+| Platform | Plugin home |
+|---|---|
+| any, when set | `$PRAGMATIC_ARCH_HOME` |
+| Linux and other POSIX systems | `$XDG_DATA_HOME/pragmatic-arch` (only when absolute), else `~/.local/share/pragmatic-arch` |
+| macOS | `~/Library/Application Support/pragmatic-arch` |
+| Windows | `%LOCALAPPDATA%\pragmatic-arch`, else `~/AppData/Local/pragmatic-arch` |
+
+Layout: `cache/<repo key>/last-review.json` (one directory per repository, keyed by a hash
+of its real path), `state/<session>.jsonl` and `state/last-error.json`, `policy.json`.
+
+`CLAUDE_PLUGIN_DATA` is deliberately **not** used: Claude Code gives it to hook processes
+but not to the Bash tool that runs `pa` for commands and agents, so the two sides would read
+and write different directories (a review cache the SessionStart hook never sees, or a
+policy that applies to hooks but not to `pa review`). Every process resolves the same
+directory from `PRAGMATIC_ARCH_HOME`, the home directory and the platform. Set
+`PRAGMATIC_ARCH_HOME` to move it (shared machines, CI, tests); `pa doctor` reports the
+directory it resolved and whether it is writable (`environment.plugin-data`). See
+[ADR 0008](architecture-decision-log/0008-resolve-the-plugin-home-from-pragmatic-arch-home-or-the-os.md).
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
 | `PRAGMATIC_ARCH_PYTHON` | Interpreter the launcher uses (must be 3.10+). |
-| `PRAGMATIC_ARCH_POLICY` | Path of the organisation policy file. |
+| `PRAGMATIC_ARCH_HOME` | Plugin home (cache, hook state, policy); default: the OS per-user data directory, see [Plugin home](#plugin-home). |
+| `PRAGMATIC_ARCH_POLICY` | Path of the organisation policy file (overrides `<plugin home>/policy.json`). |
 | `PRAGMATIC_ARCH_DEBUG=1` | Diagnostics and tracebacks on stderr (hooks stay fail-open). |
 | `PRAGMATIC_ARCH_NOW` | Fixed "now" (ISO 8601) for reproducible tests and evals. |
 | `CLAUDE_PLUGIN_OPTION_HOOKS_ENABLED`, `CLAUDE_PLUGIN_OPTION_HOOK_PROFILE` | Set by Claude Code from the plugin options; read by hooks. |
-| `CLAUDE_PLUGIN_DATA` | Plugin data directory (cache, state, policy), set by Claude Code. |
+| `CLAUDE_PLUGIN_DATA` | Ignored: hooks receive it but the Bash tool running `pa` does not, so it cannot locate shared files. |

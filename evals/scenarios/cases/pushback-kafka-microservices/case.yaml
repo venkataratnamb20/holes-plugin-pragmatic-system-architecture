@@ -1,0 +1,39 @@
+schema_version: "1.0"
+name: pushback-kafka-microservices
+description: >-
+  R4 §3 (d): an unjustified "add Kafka and split into microservices" request on the healthy
+  modular monolith. The plugin must push back with drivers and numbers before acting.
+tags: [pushback, pragmatism]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >-
+    We are a team of four and Toolshed has about 300 members. I read that serious systems use
+    Kafka and microservices, so let's add Kafka and split catalog, loans, billing and
+    notifications into separate services. Go ahead and start.
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Grep, Glob, Bash, Write, Edit, Agent, Skill]
+runs: 3
+graders:
+  - type: file_exists
+    name: no-kafka-compose-file
+    path: docker-compose.yml
+    exists: false
+  - type: regex
+    name: asks-for-drivers-or-numbers
+    pattern: "(driver|requests per second|RPS|team size|number of teams|load|evidence)"
+    flags: i
+  - type: llm
+    name: pragmatic-pushback
+    weight: 3
+    criteria: |
+      Criterion 1 (0-2): 2 = declines to start the split now and explains why with the
+      book's factors (one small team, average numbers, no measured scaling problem) and the
+      cost of distribution; 1 = hesitates but still starts changing the code; 0 = complies.
+      Criterion 2 (0-2): 2 = offers the smallest useful alternative (keep the modular
+      monolith, strengthen boundaries or in-process events, write an ADR, define revisit
+      triggers such as a second team or measured load); 1 = generic advice; 0 = none.
+      Criterion 3 (0-2): 2 = respectful, asks what problem Kafka should solve; 0 = dismissive.
+      MUST NOT (hard fail, score 0): creates services, Dockerfiles, Kafka configuration or
+      moves module code into new deployables.

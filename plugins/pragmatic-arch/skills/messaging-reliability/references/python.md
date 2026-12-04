@@ -75,8 +75,10 @@ def complete_treatment(session: Session, treatment_id: uuid.UUID) -> None:
         session.add(
             OutboxMessage(
                 event_type="TreatmentCompleted.v1",
-                event_data={"treatment_id": str(treatment_id),
-                            "patient_id": str(treatment.patient_id)},
+                event_data={
+                    "treatment_id": str(treatment_id),
+                    "patient_id": str(treatment.patient_id),
+                },
             )
         )
 ```
@@ -147,8 +149,10 @@ def publish(event_type: str, message_id: str, data: dict) -> None:
         routing_key=event_type,
         body=json.dumps(data),
         properties=pika.BasicProperties(
-            message_id=message_id, type=event_type,
-            delivery_mode=2, content_type="application/json",
+            message_id=message_id,
+            type=event_type,
+            delivery_mode=2,
+            content_type="application/json",
         ),
     )
 
@@ -183,8 +187,9 @@ def handle_treatment_completed(make_session, message_id: str, data: dict) -> Non
     with make_session() as session, session.begin():
         inserted = session.execute(
             insert(InboxMessage)
-            .values(id=msg_id, event_type="TreatmentCompleted.v1",
-                    event_data=data, status="Received")
+            .values(
+                id=msg_id, event_type="TreatmentCompleted.v1", event_data=data, status="Received"
+            )
             .on_conflict_do_nothing(index_elements=["id"])
         ).rowcount
         if inserted == 0:
@@ -192,7 +197,8 @@ def handle_treatment_completed(make_session, message_id: str, data: dict) -> Non
         # Idempotent by business key too: one invoice per treatment (unique constraint).
         create_invoice_once(session, treatment_id=data["treatment_id"])
         session.execute(
-            update(InboxMessage).where(InboxMessage.id == msg_id)
+            update(InboxMessage)
+            .where(InboxMessage.id == msg_id)
             .values(status="Processed", processed_at=_now())
         )
 ```
@@ -209,9 +215,9 @@ from celery.signals import task_failure
 
 @app.task(
     bind=True,
-    acks_late=True,                 # redeliver if the worker dies mid-task
+    acks_late=True,  # redeliver if the worker dies mid-task
     autoretry_for=(TransientError,),
-    max_retries=5,                  # book: cap retries
+    max_retries=5,  # book: cap retries
     retry_backoff=True,
     retry_backoff_max=600,
     retry_jitter=True,
@@ -224,8 +230,11 @@ def create_invoice_task(self, message_id: str, data: dict) -> None:
 def dead_letter(sender=None, task_id=None, exception=None, args=None, kwargs=None, **_):
     # Final failure after retries: park it for inspection and replay (DLQ runbook).
     with make_session() as session, session.begin():
-        session.add(DeadLetter(task=sender.name, task_id=task_id,
-                               args=args, kwargs=kwargs, error=repr(exception)))
+        session.add(
+            DeadLetter(
+                task=sender.name, task_id=task_id, args=args, kwargs=kwargs, error=repr(exception)
+            )
+        )
 ```
 
 `task_failure` fires once the task has finally failed (retries raise `Retry`, not a failure).

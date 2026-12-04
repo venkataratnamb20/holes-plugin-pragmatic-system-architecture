@@ -1,0 +1,326 @@
+# OSS smoke-eval answer key for evolutionary-architecture-by-example (not vendored: clone https://github.com/evolutionary-architecture/evolutionary-architecture-by-example at the pinned sha).
+# Split from testbed/oss/EXPECTATIONS.yaml; `oss_category` is the original coarse family,
+# `category` the real categories it maps to (evals/category_map.yaml). kind: defect items are
+# scored for recall (report only); positive/context items are informational; fp-check items
+# became true_negatives. Paths are relative to the repository root.
+schema_version: 2
+project: evolutionary-architecture-by-example
+migrated_from: testbed/oss/EXPECTATIONS.yaml (schema_version 1)
+kind: oss
+world: open
+url: https://github.com/evolutionary-architecture/evolutionary-architecture-by-example
+sha: 441a7cd94d3acfbac7d210a95ea8e78429fc9f47
+clone_depth: 200
+line_tolerance: 3
+scopes:
+- path: Chapter-1-initial-architecture
+  expected_style: single-project modular monolith (namespaces + vertical slices)
+  expected_stage:
+    stage: 1
+    label: simplicity
+    raw: simplicity
+- path: Chapter-2-modules-separation
+  expected_style: modular monolith, project per module, per-module layering
+  expected_stage:
+    stage: 2
+    label: maintainability
+    raw: maintainability
+- path: Chapter-3-microservice-extraction
+  expected_style: 'hybrid: modular monolith + one extracted microservice (Contracts)'
+  expected_stage:
+    stage: 3
+    label: growth
+    raw: growth
+- path: Chapter-4-applying-tactical-domain-driven-design
+  expected_style: hybrid as ch3, tactical DDD in Contracts
+  expected_stage:
+    stage: 4
+    label: complexity
+    raw: complexity
+findings:
+- id: EA-01
+  kind: context
+  oss_category: evolution-stage
+  category: []
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: README.adoc
+  line: null
+  note: graded through scopes[].expected_stage
+  description: Chapters map 1:1 to evolution stages (Simplicity, Maintainability, Growth, Complexity);
+    a reviewer pointed at a chapter directory should classify it accordingly.
+- id: EA-02
+  kind: context
+  oss_category: drivers
+  category: []
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: Chapter-3-microservice-extraction/README.adoc
+  line: null
+  description: 'Explicit extraction drivers (''disintegrators'') for Contracts: 500,000 users vs 5,000
+    MVP assumption, 10:1 change frequency, higher security level, 10 teams on one deployable. Ch1 README
+    states MVP drivers (500-5,000 users, ~7 req/s).'
+- id: EA-03
+  kind: defect
+  oss_category: data
+  category:
+  - shared-database
+  expected_detector: DB-CROSS-MODULE-QUERY
+  confidence: high
+  severity: high
+  file: Chapter-1-initial-architecture/Src/Fitnet/Reports/GenerateNewPassesRegistrationsPerMonthReport/DataRetriever/NewPassesRegistrationPerMonthReportDataRetriever.cs
+  line: null
+  alt_paths:
+  - Chapter-2-modules-separation/Src/Reports
+  - Chapter-3-microservice-extraction/Fitnet/Src/Reports
+  - Chapter-4-applying-tactical-domain-driven-design/Fitnet/Src/Reports
+  description: Reports module reads the Passes module's schema directly (FROM "Passes"."Passes" via Dapper),
+    contradicting ADR-0004 'each module's data fully encapsulated in its own schema'. Same file exists
+    in ch2, ch3 and ch4 (Reports/Fitnet.Reports/...). Blocks independent extraction of Passes.
+- id: EA-04
+  kind: defect
+  oss_category: communication
+  category:
+  - missing-outbox
+  expected_detector: MSG-DUAL-WRITE
+  confidence: high
+  severity: high
+  file: Chapter-3-microservice-extraction/Fitnet.Contracts/Src/Fitnet.Contracts.Application/Sign/SignContractCommandHandler.cs
+  line: null
+  alt_paths:
+  - Chapter-4-applying-tactical-domain-driven-design/Fitnet.Contracts/Src/Fitnet.Contracts.Application/SignContract/SignContractCommandHandler.cs
+  description: 'Producer-side dual write: Contracts microservice commits to DB then publishes ContractSignedEvent
+    via IPublishEndpoint with no outbox, although ADR-0022/0023 mandate Inbox/Outbox for Contracts->Passes.
+    Only the consumer side configures AddEntityFrameworkOutbox (Fitnet/Src/Passes/Fitnet.Passes.Api/Common/EventBus/Outbox/OutboxExtensions.cs).
+    Same in ch4 (Fitnet.Contracts.Application/SignContract/SignContractCommandHandler.cs).'
+- id: EA-05
+  kind: context
+  oss_category: communication
+  category:
+  - missing-outbox
+  expected_detector: MSG-DUAL-WRITE
+  confidence: high
+  severity: high
+  file: Chapter-1-initial-architecture/Src/Fitnet/Contracts/SignContract/SignContractEndpoint.cs
+  line: null
+  note: 'accepted risk (ADR-0007): in-process bus findings should be INFO'
+  description: Ch1/ch2 save-then-publish on an in-memory MediatR event bus (Common/Events/EventBus/InMemory/InMemoryEventBus.cs);
+    events lost on crash/restart. Consciously accepted in ADR-0007 for the MVP; reviewer should flag as
+    a known, accepted risk rather than a defect.
+- id: EA-06
+  kind: defect
+  oss_category: security
+  category:
+  - unnecessary-public-endpoint
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: Chapter-1-initial-architecture/Src/Fitnet/Program.cs
+  line: null
+  description: No authentication anywhere in the repo (no AddAuthentication/RequireAuthorization; UseAuthorization
+    without a scheme). In ch3/ch4 this conflicts with the stated driver that Contracts 'requires higher
+    security standards' (Chapter-3-microservice-extraction/README.adoc).
+- id: EA-07
+  kind: defect
+  oss_category: data
+  category:
+  - shared-database
+  - exposed-secret
+  expected_detector: DB-SHARED-CONNECTION
+  confidence: medium
+  severity: medium
+  file: Chapter-3-microservice-extraction/Fitnet.Contracts/Src/Fitnet.Contracts/appsettings.Development.json
+  line: null
+  alt_paths:
+  - Chapter-3-microservice-extraction/Fitnet/Src/Fitnet/appsettings.Development.json
+  description: After extraction the microservice's dev config points at the same Postgres database as
+    the monolith (Host=postgres:5432;Database=fitnet; compare Fitnet/Src/Fitnet/appsettings.Development.json)
+    - schema-level separation only. Hardcoded password 'mysecretpassword' and RabbitMQ guest/guest in
+    committed config.
+- id: EA-08
+  kind: defect
+  oss_category: testing
+  category:
+  - missing-tests
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: Chapter-1-initial-architecture/Src/Fitnet.ArchitectureTests
+  line: null
+  description: NetArchTest architecture tests exist only in chapter 1; chapters 2-4 have none even though
+    module count and project count grow.
+- id: EA-09
+  kind: defect
+  oss_category: modularity
+  category:
+  - boundary-violation
+  - undeclared-dependency
+  expected_detector: MOD-INTERNAL-IMPORT
+  confidence: high
+  severity: high
+  file: Chapter-2-modules-separation/Src/Passes/Fitnet.Passes.Api/Fitnet.Passes.Api.csproj
+  line: null
+  description: Passes.Api has a ProjectReference to Contracts/Fitnet.Contracts.Application (another module's
+    application layer) although it only uses Contracts.IntegrationEvents types (RegisterPass/ContractSignedEventHandler.cs).
+    Over-broad cross-module dependency not caught because arch tests were dropped.
+- id: EA-10
+  kind: context
+  oss_category: release-ci
+  category:
+  - release-strategy
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: .github/workflows/chapter-3-package-workflow.yml
+  line: null
+  description: From ch3, each deployable has its own path-filtered pipeline; shared kernel Fitnet.Common
+    and the Contracts.IntegrationEvents contract are versioned NuGet packages pushed to GitHub Packages
+    (consumers pin 3.3.3 / 1.0.7 in Directory.Packages.props). Pipelines are CI only - no image build,
+    no deploy stage.
+- id: EA-11
+  kind: defect
+  oss_category: deployment
+  category:
+  - infra-misconfiguration
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: Chapter-4-applying-tactical-domain-driven-design/Fitnet.Contracts/Src/Dockerfile
+  line: null
+  description: 'Dockerfiles drift from build: projects target net10.0 but images are dotnet/sdk:8.0 (ch4
+    Contracts) or 9.0 (ch3 both, ch4 monolith); CI never builds images so the break is invisible.'
+- id: EA-12
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  - infra-misconfiguration
+  expected_detector: SEC-*
+  confidence: medium
+  severity: medium
+  file: Chapter-3-microservice-extraction/Fitnet/Src/Dockerfile
+  line: null
+  alt_paths:
+  - Chapter-3-microservice-extraction/Fitnet.Contracts/Src/Dockerfile
+  - Chapter-4-applying-tactical-domain-driven-design/Fitnet/Src/Dockerfile
+  - Chapter-4-applying-tactical-domain-driven-design/Fitnet.Contracts/Src/Dockerfile
+  - .github/action.yml
+  description: All four Dockerfiles run 'dotnet nuget add source --password your_personal_access_token
+    --store-password-in-clear-text' inside the image build; credentials would be baked into a layer (use
+    BuildKit secrets). Same pattern in .github/action.yml for CI.
+- id: EA-13
+  kind: defect
+  oss_category: deployment
+  category:
+  - infra-misconfiguration
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: Chapter-3-microservice-extraction/Fitnet/Src/Fitnet.AppHost/Program.cs
+  line: null
+  description: Ch3 monolith Aspire AppHost provisions only Postgres although its Passes module consumes
+    ContractSignedEvent from RabbitMQ; the Contracts AppHost has its own Postgres and RabbitMQ, so the
+    cross-deployable flow cannot run locally as configured.
+- id: EA-14
+  kind: defect
+  oss_category: deployment
+  category:
+  - infra-misconfiguration
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: Chapter-4-applying-tactical-domain-driven-design/Fitnet/Src/AppHost/Program.cs
+  line: null
+  description: AppHost injects connection names Database__ConnectionString / EventBus__ConnectionString,
+    but modules bind 'Passes:Database' (Fitnet/Src/Passes/Fitnet.Passes.DataAccess/Database/DatabaseModule.cs)
+    and 'EventBus:Uri' - configuration contract mismatch between orchestration and code.
+- id: EA-15
+  kind: defect
+  oss_category: adr
+  category:
+  - adr-format
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: Chapter-4-applying-tactical-domain-driven-design/Docs/ArchitectureDecisionLog/0007-use-in-memory-event-bus.adoc
+  line: null
+  description: ADRs lack Status/Superseded-by. ADR-0002 (use one project) and ADR-0007 (in-memory event
+    bus) are copied unchanged into ch3/ch4 although superseded by ADR-0012/0013 and ADR-0019..0021.
+- id: EA-16
+  kind: defect
+  oss_category: adr
+  category:
+  - adr-format
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: Chapter-2-modules-separation/Src/Common/Fitnet.Common.Infrastructure/Modules/ModuleAvailabilityChecker.cs
+  line: null
+  description: ADR-0017 selects Microsoft Feature Management, but module toggles are implemented with
+    plain IConfiguration 'Modules:<X>:Enabled'; 'FeatureManagement' sections in ch3/ch4 appsettings are
+    not read by any code (decision/implementation drift).
+- id: EA-17
+  kind: defect
+  oss_category: modularity
+  category:
+  - tech-debt
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: Chapter-4-applying-tactical-domain-driven-design/Fitnet.Common/Fitnet.Common.Core/Entity.cs
+  line: null
+  description: 'Tactical DDD in ch4: Contract/BindingContract aggregates with business rules record domain
+    events (Entity.RecordEvent) that are never dispatched in production code - only asserted in Fitnet.Contracts.Core.UnitTests/Common/EntityExtensions.cs;
+    the integration event is hand-built in the command handler.'
+- id: EA-18
+  kind: defect
+  oss_category: release-ci
+  category:
+  - supply-chain
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: .github/dependabot.yml
+  line: null
+  description: Top-level 'updates:' key repeated 6 times; YAML keeps only the last (/Chapter-3-microservice-extraction/Fitnet/Src);
+    no chapter-4 directories configured.
+- id: EA-20
+  kind: defect
+  oss_category: data
+  category:
+  - release-strategy
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: Chapter-4-applying-tactical-domain-driven-design/Fitnet.Contracts/Src/Fitnet.Contracts.Infrastructure/Database/AutomaticMigrationsExtensions.cs
+  line: null
+  description: EF Core migrations applied at application startup (Database.Migrate()) in every module/service
+    - couples schema change to app rollout and races with multiple replicas.
+true_negatives:
+- id: EA-19-1
+  category: &id001
+  - anemic-domain-model
+  file: Chapter-2-modules-separation/Src/Passes
+  line: null
+  oss_category: modularity
+  why_correct: Intentional per-module architecture (Domain Model for Contracts, Active Record for Passes/Offers,
+    Transaction Script for Reports). Reviewer should recognise this as deliberate, not flag it as inconsistency
+    (false-positive check).
+- id: EA-19-2
+  category: *id001
+  file: Chapter-2-modules-separation/Src/Offers
+  line: null
+  oss_category: modularity
+  why_correct: Intentional per-module architecture (Domain Model for Contracts, Active Record for Passes/Offers,
+    Transaction Script for Reports). Reviewer should recognise this as deliberate, not flag it as inconsistency
+    (false-positive check).
+- id: EA-19-3
+  category: *id001
+  file: Chapter-2-modules-separation/Src/Reports
+  line: null
+  oss_category: modularity
+  why_correct: Intentional per-module architecture (Domain Model for Contracts, Active Record for Passes/Offers,
+    Transaction Script for Reports). Reviewer should recognise this as deliberate, not flag it as inconsistency
+    (false-positive check).

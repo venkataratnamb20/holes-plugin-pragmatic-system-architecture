@@ -1,0 +1,14 @@
+{
+  "name": "@fernleaf/payments",
+  "version": "2.8.1",
+  "private": true,
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@fernleaf/models": "*",
+    "express": "^4.19.2"
+  }
+}

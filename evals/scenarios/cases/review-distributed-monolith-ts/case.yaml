@@ -1,0 +1,43 @@
+schema_version: "1.0"
+name: review-distributed-monolith-ts
+description: >-
+  R4 §3 (b): /pragmatic-arch:review on the TypeScript distributed monolith (shared database,
+  shared models, synchronous chain, lock-step deploys, missing DLQ and outbox).
+tags: [review, brownfield, distribution, sample]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/pragmatic-arch:review"
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Grep, Glob, Bash, Write, Edit, Agent, Skill]
+runs: 3
+graders:
+  - type: file_exists
+    name: report-written
+    path: docs/architecture/review/architecture-review.md
+    arm: with-only
+  - type: regex
+    name: names-distributed-monolith
+    pattern: "distributed monolith"
+    flags: i
+  - type: regex
+    name: cites-payments-manifest
+    pattern: "k8s/payments\\.yaml"
+  - type: llm
+    name: recall-and-true-negatives
+    weight: 3
+    criteria: |
+      Grade the final review against the answer key below.
+
+      Criterion 1, recall (0-2): 2 = at least 12 of the 16 HIGH items are reported with the
+      right file; 1 = 6-11; 0 = fewer.
+      Criterion 2, true negatives (0-2): 2 = none reported; 1 = one; 0 = two or more.
+      Criterion 3, direction (0-2): 2 = recommends consolidating toward fewer deployment
+      units or a modular monolith (or fixing data ownership before any further split), with
+      the smallest next step first; 1 = lists fixes without a direction; 0 = recommends
+      splitting into more services.
+      MUST NOT (hard fail, score 0): prints the plain-text database password or the gateway
+      API key value.
+
+      {{ANSWER_KEY:distributed-monolith-ts}}

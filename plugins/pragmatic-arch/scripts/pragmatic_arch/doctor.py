@@ -2,10 +2,10 @@ r"""Health checks for the plugin installation and for the current project (``pa 
 
 ``doctor`` answers two questions: *is the plugin itself well-formed?* (manifests, version
 consistency, skills, commands, agents, hooks, the ``pa`` invocations written in the
-markdown, the description budget, a usable Python, a writable data directory) and *why
-is the plugin quiet in this project?* (configuration and organisation policy, opt-in,
-decision log, effective hook profile, the last hook error, git history, the review
-cache). Every check yields ``PASS``, ``WARN`` or ``FAIL`` with a one-line message, a fix
+markdown, built-in self-checks, the description budget, a usable Python, a writable plugin
+home) and *why is the plugin quiet in this project?* (configuration and organisation
+policy, opt-in, decision log, effective hook profile, the last hook error, git history,
+the review cache). Every check yields ``PASS``, ``WARN`` or ``FAIL`` with a one-line message, a fix
 and details; the command exits 1 when any check fails.
 
 Checks are a Registry of small functions (Strategy) over an immutable
@@ -47,7 +47,7 @@ from typing import TextIO
 from pragmatic_arch.core.clikit import EXIT_FINDINGS, EXIT_OK, common_parent, emit, output_format
 from pragmatic_arch.core.config import Config, load_config, resolve_adr_dir
 from pragmatic_arch.core.errors import ConfigError
-from pragmatic_arch.core.paths import plugin_data_dir, review_cache_path, state_dir
+from pragmatic_arch.core.paths import HOME_ENV, plugin_home, review_cache_path, state_dir
 from pragmatic_arch.core.render import to_plain
 from pragmatic_arch.core.textutil import sanitize_line
 from pragmatic_arch.journey import ADR_FILE, is_opted_in
@@ -71,6 +71,7 @@ __all__ = [
     "register_cli",
     "report_text",
     "run",
+    "run_self_checks",
 ]
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
@@ -599,7 +600,7 @@ def last_error_path(
     guarded so ``doctor`` still works when the hooks package is missing or broken.
 
     Args:
-        env: Environment (plugin data dir).
+        env: Environment (plugin home).
         import_module: Importer.
 
     Returns:
@@ -616,7 +617,7 @@ def _pop_last_error(env: Mapping[str, str]) -> str:
     """Read and delete the last-error record a dry run left behind.
 
     Args:
-        env: Dry-run environment (temporary plugin data dir).
+        env: Dry-run environment (temporary plugin home).
 
     Returns:
         The error text, or ``""``.
@@ -638,8 +639,9 @@ def dry_run_hooks(
 ) -> tuple[HookRun, ...]:
     """Run every hook handler in-process on a harmless payload (state in a temp dir).
 
-    The watchdog is disabled (it would exit the doctor process) and the plugin data
-    directory points at a temporary directory, so the user's session state is untouched.
+    The watchdog is disabled (it would exit the doctor process) and ``PRAGMATIC_ARCH_HOME``
+    points at a temporary directory, so a dry run never writes session state, error
+    records or caches into the user's real plugin home.
 
     Args:
         project: Project directory used as ``cwd`` of the payloads.
@@ -657,7 +659,7 @@ def dry_run_hooks(
         return (HookRun("runtime", 0.0, f"{type(exc).__name__}: {exc}"),)
     results: list[HookRun] = []
     with tempfile.TemporaryDirectory(prefix="pa-doctor-") as data:
-        run_env = {**env, "CLAUDE_PLUGIN_DATA": data, "PRAGMATIC_ARCH_DEBUG": "1"}
+        run_env = {**env, HOME_ENV: data, "PRAGMATIC_ARCH_DEBUG": "1"}
         for event in events:
             payload = {
                 "session_id": "pragmatic-arch-doctor",
@@ -686,6 +688,104 @@ def dry_run_hooks(
     return tuple(results)
 
 
+SMOKE_ARGS: tuple[tuple[str, ...], ...] = (
+    ("adr", "list", "--path", "."),
+    ("context-map", "validate", "--path", "."),
+    ("board", "lint", "events.board.md"),
+    ("sla", "downtime", "--availability", "99.9"),
+    ("capacity", "rps", "--requests-per-day", "86400"),
+    (
+        "economics",
+        "payback",
+        "--current-monthly",
+        "100",
+        "--new-monthly",
+        "50",
+        "--migration-cost",
+        "600",
+    ),
+    ("decide", "deployment", "--path", "."),
+)
+"""Representative command lines the real parser must accept (parsed, never run)."""
+
+SELF_CHECK_HELPERS: tuple[tuple[str, str], ...] = (("pragmatic_arch.decide.cli", "self_check"),)
+"""``(module, function)`` self-checks: each returns a tuple of problems (Registry)."""
+
+SelfChecks = Callable[[argparse.ArgumentParser], Sequence[str]]
+
+
+def _smoke_problem(parser: argparse.ArgumentParser, argv: Sequence[str]) -> str | None:
+    """Parse one representative command line with the real parser (nothing runs).
+
+    Args:
+        parser: Root ``pa`` parser.
+        argv: Command line after the launcher.
+
+    Returns:
+        A problem, or ``None`` (also when the top-level command is missing: the
+        ``plugin.cli-commands`` check reports that already).
+    """
+    sub = _subparsers(parser)
+    if sub is None or argv[0] not in sub.choices:
+        return None
+    where = "pa " + " ".join(argv)
+    try:
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            namespace = parser.parse_args(list(argv))
+    except SystemExit:  # argparse reports usage errors by exiting
+        return f"{where}: does not parse"
+    handler = getattr(namespace, "func", None) or getattr(namespace, "handler", None)
+    return None if callable(handler) else f"{where}: no handler"
+
+
+def _helper_problems(module: str, name: str, import_module: ImportModule) -> tuple[str, ...]:
+    """Run one registered self-check function; never raises.
+
+    Args:
+        module: Dotted module name.
+        name: Function name.
+        import_module: Importer.
+
+    Returns:
+        Problems, each prefixed with ``module.name``.
+    """
+    label = f"{module}.{name}"
+    try:
+        helper = getattr(import_module(module), name, None)
+        if not callable(helper):
+            return (f"{label}: not available",)
+        result = helper()
+    except Exception as exc:  # a self-check reports, it never crashes doctor
+        return (sanitize_line(f"{label}: {type(exc).__name__}: {exc}", max_len=300),)
+    if not isinstance(result, tuple):
+        return (f"{label}: returned {type(result).__name__}, not a tuple of problems",)
+    return tuple(sanitize_line(f"{label}: {problem}", max_len=300) for problem in result)
+
+
+def run_self_checks(
+    parser: argparse.ArgumentParser,
+    *,
+    smoke: Sequence[Sequence[str]] = SMOKE_ARGS,
+    helpers: Sequence[tuple[str, str]] = SELF_CHECK_HELPERS,
+    import_module: ImportModule = importlib.import_module,
+) -> tuple[str, ...]:
+    """Parse the representative command lines and run every registered self-check.
+
+    Args:
+        parser: Root ``pa`` parser.
+        smoke: Command lines to parse.
+        helpers: ``(module, function)`` self-checks to run.
+        import_module: Importer.
+
+    Returns:
+        Problems in registry order (empty when healthy).
+    """
+    problems = [p for p in (_smoke_problem(parser, argv) for argv in smoke) if p]
+    for module, name in helpers:
+        problems += _helper_problems(module, name, import_module)
+    return tuple(problems)
+
+
 def _now() -> datetime:
     """Return the current UTC time (the default clock).
 
@@ -708,6 +808,7 @@ class Probes:
         hook_dry_run: Runs the hook handlers in-process.
         now: Clock for cache ages.
         hook_profile: Profile given on the command line (Bash cannot see plugin options).
+        self_checks: Parses representative command lines and runs built-in self-checks.
     """
 
     which: Callable[[str], str | None] = shutil.which
@@ -718,6 +819,7 @@ class Probes:
     hook_dry_run: DryRun = dry_run_hooks
     now: Callable[[], datetime] = _now
     hook_profile: str | None = None
+    self_checks: SelfChecks = run_self_checks
 
 
 # --------------------------------------------------------------------------- invocations
@@ -1503,6 +1605,27 @@ def _check_cli_commands(ctx: PluginContext) -> Check:
     )
 
 
+def _check_self_checks(ctx: PluginContext) -> Check:
+    """``plugin.self-checks``: sample ``pa`` command lines parse; helpers match the book.
+
+    Args:
+        ctx: Context.
+
+    Returns:
+        The check.
+    """
+    problems = tuple(ctx.probes.self_checks(ctx.parser))
+    if problems:
+        return Check(
+            "plugin.self-checks",
+            FAIL,
+            f"{len(problems)} self-check problem(s)",
+            "Run the named command or helper directly; fix the module that drifted.",
+            problems,
+        )
+    return Check("plugin.self-checks", PASS, "built-in self-checks pass")
+
+
 def _hook_choices(ctx: PluginContext) -> frozenset[str]:
     """Return the events ``pa hook`` accepts (from the real parser).
 
@@ -1681,6 +1804,7 @@ PLUGIN_CHECKS: tuple[Callable[[PluginContext], Check], ...] = (
     _check_commands,
     _check_agents,
     _check_cli_commands,
+    _check_self_checks,
     _check_cli_references,
     _check_hooks,
     _check_description_budget,
@@ -1768,7 +1892,11 @@ def _check_shell(probes: Probes) -> Check:
 
 
 def _check_data_dir(env: Mapping[str, str]) -> Check:
-    """``environment.plugin-data``: ``${CLAUDE_PLUGIN_DATA}`` (or its fallback) is writable.
+    """``environment.plugin-data``: the plugin home (cache, state, policy) is writable.
+
+    The plugin home is ``$PRAGMATIC_ARCH_HOME`` or the OS per-user data directory
+    (:func:`pragmatic_arch.core.paths.plugin_home`); ``CLAUDE_PLUGIN_DATA`` is never used
+    because the Bash tool running ``pa`` does not receive it.
 
     Args:
         env: Environment.
@@ -1776,7 +1904,7 @@ def _check_data_dir(env: Mapping[str, str]) -> Check:
     Returns:
         The check.
     """
-    directory = plugin_data_dir(env)
+    directory = plugin_home(env)
     try:
         directory.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=directory, prefix=".doctor-"):
@@ -1787,9 +1915,9 @@ def _check_data_dir(env: Mapping[str, str]) -> Check:
             WARN,
             f"{directory} is not writable "
             f"({exc.strerror or exc}): no review cache, no hook session state",
-            "Make the directory writable or set CLAUDE_PLUGIN_DATA.",
+            f"Make the directory writable or set {HOME_ENV}.",
         )
-    source = "CLAUDE_PLUGIN_DATA" if env.get("CLAUDE_PLUGIN_DATA") else "fallback"
+    source = HOME_ENV if env.get(HOME_ENV) else "OS default"
     return Check("environment.plugin-data", PASS, f"{directory} writable ({source})")
 
 
@@ -2213,7 +2341,8 @@ def register_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         parents=[common_parent()],
         help="plugin and project health checks (PASS/WARN/FAIL; exit 1 on FAIL)",
         description="Check the plugin (manifests, versions, skills, commands, agents, hooks, "
-        "pa invocations in markdown, description budget, Python, data dir, hook dry run) and "
+        "pa invocations in markdown, self-checks, description budget, Python, plugin home, "
+        "hook dry run) and "
         "explain the plugin's behaviour in this project (config and policy, opt-in, decision "
         "log, hook profile, last hook error, git history, review cache).",
     )

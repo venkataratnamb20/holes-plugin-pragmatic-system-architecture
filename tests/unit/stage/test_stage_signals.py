@@ -168,6 +168,68 @@ def test_given_structure_findings_when_signals_then_stage2_proxies(make_finding:
     assert cycles.evidence.startswith("4 module dependency cycle(s): a → b; c → d; e → f")
 
 
+def test_given_in_process_bus_when_signals_then_stage1_design_not_unreliable() -> None:
+    # Book Step 7 stage 1: async events on an in-memory queue; outbox/inbox wait until lost
+    # events reach dozens a day, a number only the business can report.
+    counts = {"MSG-DUAL-WRITE": 4, "MSG-NO-IDEMPOTENCY": 1}
+    ids = _ids(_inp(Observations(transport="in-process", rule_counts=counts)))
+    assert ("in-process-bus", 1, 1.0) in ids
+    assert not [i for i in ids if i[0] == "unreliable-messaging"]
+
+
+def test_given_outbox_and_inbox_on_in_process_bus_when_signals_then_stage2_marker() -> None:
+    obs = Observations(transport="in-process", outbox=True, inbox=True)
+    marker = next(s for s in _signals(_inp(obs)) if s.signal == "outbox-inbox")
+    assert (marker.points_to_stage, marker.weight, marker.category) == (2, 0.5, None)
+    half = Observations(transport="in-process", outbox=True)
+    assert ("in-process-bus", 1, 1.0) in _ids(_inp(half))
+
+
+def test_given_external_broker_when_signals_then_missing_outbox_is_unreliable() -> None:
+    external = Observations(transport="external", rule_counts={"MSG-DUAL-WRITE": 2})
+    assert ("unreliable-messaging", 2, 0.5) in _ids(_inp(external))
+    assert _ids(_inp(Observations(transport="external"))) == []
+    assert _ids(_inp(Observations(transport="none"))) == []
+
+
+def test_given_coupled_deployables_when_signals_then_stage3_position() -> None:
+    coupled = {"DEP-DISTRIBUTED-MONOLITH": 1, "DEP-SYNC-CHAIN": 2}
+    split = next(
+        s
+        for s in _signals(_inp(Observations(deployables=3, rule_counts=coupled)))
+        if s.signal == "distributed"
+    )
+    assert (split.points_to_stage, split.weight, split.category) == (3, 1.0, "Deployment strategy")
+    assert split.added
+    assert split.evidence.startswith("3 coupled deployment units already run apart")
+    for quiet in (
+        Observations(deployables=3),
+        Observations(deployables=1, rule_counts={"DEP-SYNC-CHAIN": 1}),
+        # Too complex from the start: five units for two people (book Step 7 pitfall).
+        Observations(
+            authors=2,
+            deployables=5,
+            rule_counts={"DEP-OVERENGINEERING": 1, "DEP-DISTRIBUTED-MONOLITH": 1},
+        ),
+    ):
+        assert not [i for i in _ids(_inp(quiet)) if i[0] == "distributed"]
+
+
+def test_given_high_under_evolution_when_signals_then_stage2_pressure() -> None:
+    obs = Observations(
+        cycles=(("app", "billing"),),
+        shape="insufficient-data",
+        rule_counts={"TST-INVERTED": 1, "HIS-CADENCE": 1, "REL-NO-CI": 1},
+        category_counts={"no-adr": 1},
+    )
+    mud = next(s for s in _signals(_inp(obs)) if s.signal == "too-trivial-for-too-long")
+    assert (mud.points_to_stage, mud.weight, mud.category) == (2, 1.0, "Code structure")
+    assert mud.value == 0.7
+    assert mud.evidence.startswith("too trivial for too long (book Step 7 pitfall): ")
+    medium = Observations(cycles=obs.cycles, rule_counts={"REL-NO-CI": 1, "HIS-CADENCE": 1})
+    assert not [i for i in _ids(_inp(medium)) if i[0] == "too-trivial-for-too-long"]
+
+
 def test_given_churn_distributions_when_signals_then_only_dominant_module() -> None:
     dominant = Observations(module_churn={"a": 60, "b": 20, "c": 20})
     churn = next(s for s in _signals(_inp(dominant)) if s.signal == "churn-share")
@@ -242,6 +304,19 @@ def test_given_neglected_repo_when_scored_then_high_under_evolution() -> None:
     assert stage._under_evolution(_inp(Observations(rule_counts={"TST-NONE": 1}))).evidence == (
         "test shape: none",
     )
+
+
+def test_given_inverted_suite_and_rare_tags_when_scored_then_counted() -> None:
+    # Small suites are labelled insufficient-data, yet the tests analyzer still reports the
+    # inversion; no tags at all means rare releases (book: sparse release tags).
+    counts = {"TST-INVERTED": 1, "HIS-CADENCE": 1}
+    obs = Observations(shape="insufficient-data", rule_counts=counts)
+    assert stage._under_evolution(_inp(obs)).evidence == (
+        "rare or no release tags",
+        "test shape: inverted",
+    )
+    unlabelled = Observations(shape="insufficient-data", rule_counts={"TST-NONE": 1})
+    assert stage._under_evolution(_inp(unlabelled)).evidence == ("test shape: none",)
 
 
 def test_given_scores_when_levels_computed_then_bands() -> None:
@@ -351,3 +426,13 @@ def test_given_report_when_observed_then_signals_from_findings(
 ) -> None:
     obs = observe(make_report({}, (make_finding("HIS-SILO"),)))
     assert ("knowledge-silo", 2, 0.25) in _ids(_inp(obs))
+
+
+def test_given_messaging_metrics_when_observed_then_transport_and_tables(
+    make_report: Callable[..., Report],
+) -> None:
+    metrics = {"transport": "in-process", "outbox_present": True, "inbox_present": False}
+    obs = observe(make_report({"messaging": metrics}))
+    assert (obs.transport, obs.outbox, obs.inbox) == ("in-process", True, False)
+    odd = observe(make_report({"messaging": {"transport": 3, "outbox_present": "yes"}}))
+    assert (odd.transport, odd.outbox, odd.inbox) == (None, False, False)

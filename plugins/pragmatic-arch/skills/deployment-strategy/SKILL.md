@@ -1,6 +1,6 @@
 ---
 name: deployment-strategy
-description: "Use when choosing monolith, modular monolith or microservices, deciding whether to split or extract a service, or when 'microservices', 'distributed monolith' or 'one deployable or many' comes up. Scores driver, counter-force and readiness matrices (`pa decide deployment`); drafts the ADR."
+description: "Use when choosing monolith, modular monolith or microservices, deciding whether to extract a service, or when 'microservices', 'distributed monolith' or 'one deployable or many' comes up. Scores the decision matrices (`pa decide deployment`); drafts the ADR."
 user-invocable: false
 ---
 

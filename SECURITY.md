@@ -43,8 +43,8 @@ findings the analyzers miss or misreport (open a normal issue), and Claude Code'
 | Source | Trust | Why |
 |---|---|---|
 | Plugin files (`${CLAUDE_PLUGIN_ROOT}`) | trusted | Installed from a pinned marketplace version and reviewed in this repository. |
-| Organisation policy (`$PRAGMATIC_ARCH_POLICY` or `<plugin data>/policy.json`) | trusted | Placed by an administrator outside any repository. |
-| Plugin data directory (`${CLAUDE_PLUGIN_DATA}`) | trusted, still validated | Written only by the plugin, outside the repository; contents are re-validated on read. |
+| Organisation policy (`$PRAGMATIC_ARCH_POLICY` or `<plugin home>/policy.json`) | trusted | Placed by an administrator outside any repository. |
+| Plugin home (`$PRAGMATIC_ARCH_HOME`, else the OS per-user data directory) | trusted, still validated | Written only by the plugin, outside the repository; contents are re-validated on read. `CLAUDE_PLUGIN_DATA` is ignored so hooks and commands share one location (ADR 0008). |
 | Hook payloads from Claude Code (stdin JSON) | semi-trusted | Shape comes from Claude Code, but `tool_input` carries text the model wrote, which may come from the repository. |
 | Repository content, including `.pragmatic-arch.json`, ADRs, docs and git history | **untrusted** | A cloned repository can be hostile. |
 
@@ -99,8 +99,8 @@ Control characters and ANSI escapes are stripped and lengths are capped before a
 emitted; output is a single ASCII-only JSON object.
 
 **4. Cache and state outside the repository.** The review cache, hook session state and policy
-live in the plugin data directory, never in the repository, so a cloned project cannot plant a
-forged review for the SessionStart hook to inject (ADR 0005). State files sit in a `0700`
+live in the plugin home, never in the repository, so a cloned project cannot plant a
+forged review for the SessionStart hook to inject (ADR 0005, located per ADR 0008). State files sit in a `0700`
 directory, are named by a hash of the session id (a hostile id cannot choose the path), are
 append-only, and are pruned after seven days.
 

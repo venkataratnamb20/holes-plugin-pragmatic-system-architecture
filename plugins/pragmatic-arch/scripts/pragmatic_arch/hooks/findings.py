@@ -34,6 +34,8 @@ MODULES = "pragmatic_arch.analyzers.modules"
 RELEASE = "pragmatic_arch.analyzers.release"
 TESTS_SHAPE = "pragmatic_arch.analyzers.tests_shape"
 DEPLOYMENT = "pragmatic_arch.analyzers.deployment"
+DISCOVERY = "pragmatic_arch.lang.discovery"
+WORKSHOP = "pragmatic_arch.domain.workshop"
 JOURNEY = "pragmatic_arch.journey"
 
 FILE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "MultiEdit"})

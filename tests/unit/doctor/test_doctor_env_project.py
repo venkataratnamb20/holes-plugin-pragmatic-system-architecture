@@ -87,15 +87,18 @@ def test_given_shell_presence_when_checked_then_status(probes: Probes) -> None:
 
 
 def test_given_data_dir_when_checked_then_writable_or_warn(tmp_path: Path) -> None:
-    ok = doctor._check_data_dir({"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")})
+    ok = doctor._check_data_dir({"PRAGMATIC_ARCH_HOME": str(tmp_path / "data")})
     assert ok.status == PASS
-    assert ok.message.endswith("(CLAUDE_PLUGIN_DATA)")
+    assert ok.message == f"{tmp_path / 'data'} writable (PRAGMATIC_ARCH_HOME)"
     fallback = doctor._check_data_dir({"XDG_DATA_HOME": str(tmp_path / "xdg"), "HOME": "/x"})
-    assert fallback.message.endswith("(fallback)")
+    assert fallback.message.endswith("(OS default)")
+    ignored = doctor._check_data_dir({"CLAUDE_PLUGIN_DATA": "/nowhere", "HOME": str(tmp_path)})
+    assert ignored.message.endswith("(OS default)")  # hooks-only variable: never used
     blocker = tmp_path / "file"
     blocker.write_text("x")
-    bad = doctor._check_data_dir({"CLAUDE_PLUGIN_DATA": str(blocker / "sub")})
+    bad = doctor._check_data_dir({"PRAGMATIC_ARCH_HOME": str(blocker / "sub")})
     assert bad.status == WARN
+    assert bad.fix == "Make the directory writable or set PRAGMATIC_ARCH_HOME."
 
 
 # --------------------------------------------------------------------------- hook dry run
@@ -206,10 +209,32 @@ def test_given_missing_runtime_when_dry_run_then_single_error(tmp_path: Path) ->
 
 
 def test_given_real_hook_runtime_when_dry_run_then_valid_and_fast(tmp_path: Path) -> None:
-    runs = doctor.dry_run_hooks(tmp_path, {"CLAUDE_PLUGIN_DATA": str(tmp_path / "d")})
+    runs = doctor.dry_run_hooks(tmp_path, {"PRAGMATIC_ARCH_HOME": str(tmp_path / "d")})
     assert runs
     assert all(r.error == "" for r in runs), runs
     assert not (tmp_path / "d").exists()
+
+
+def test_given_a_real_plugin_home_when_dry_run_then_hooks_see_a_temporary_home(
+    tmp_path: Path,
+) -> None:
+    seen: list[Mapping[str, str]] = []
+    module = _fake_runtime({"stop": "quiet"})
+    original = module.run_hook
+
+    def spy(handler: str, **kwargs: object) -> int:
+        seen.append(dict(kwargs["env"]))  # type: ignore[call-overload]
+        return int(original(handler, **kwargs))
+
+    module.run_hook = spy  # type: ignore[attr-defined]
+    real = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "real"), "PATH": "/bin"}
+    doctor.dry_run_hooks(tmp_path, real, import_module=lambda _name: module)
+    (env,) = seen
+    assert env["PATH"] == "/bin"
+    assert env["PRAGMATIC_ARCH_DEBUG"] == "1"
+    assert env["PRAGMATIC_ARCH_HOME"] != real["PRAGMATIC_ARCH_HOME"]
+    assert not Path(env["PRAGMATIC_ARCH_HOME"]).exists()  # removed after the run
+    assert not (tmp_path / "real").exists()
 
 
 # --------------------------------------------------------------------------- project
@@ -217,7 +242,7 @@ def test_given_real_hook_runtime_when_dry_run_then_valid_and_fast(tmp_path: Path
 
 def _project(root: Path, probes: Probes, env: Mapping[str, str] | None = None) -> dict[str, Check]:
     ctx = ProjectContext(
-        root, {"CLAUDE_PLUGIN_DATA": str(root.parent / "pd"), **(env or {})}, probes
+        root, {"PRAGMATIC_ARCH_HOME": str(root.parent / "pd"), **(env or {})}, probes
     )
     return {c.id: c for c in doctor._project_checks(ctx)}
 
@@ -324,7 +349,7 @@ def test_given_hook_settings_when_checked_then_profile_explained(  # noqa: PLR09
 def test_given_last_hook_error_when_checked_then_explained(probes: Probes, tmp_path: Path) -> None:
     root = tmp_path / "proj"
     root.mkdir()
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "pd")}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "pd")}
     path = state_dir(env) / doctor.LAST_ERROR_FILE
     path.parent.mkdir(parents=True)
     path.write_text(
@@ -351,7 +376,7 @@ def test_given_cached_reviews_when_checked_then_age_and_truncation(
 ) -> None:
     root = tmp_path / "proj"
     root.mkdir()
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "pd")}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "pd")}
     cache = review_cache_path(root, env)
     cache.parent.mkdir(parents=True)
 
@@ -377,7 +402,7 @@ def test_given_naive_timestamp_when_cache_checked_then_age_skipped(
 ) -> None:
     root = tmp_path / "proj"
     root.mkdir()
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "pd")}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "pd")}
     cache = review_cache_path(root, env)
     cache.parent.mkdir(parents=True)
     cache.write_text(json.dumps({"generated_at": "2026-12-01T00:00:00"}))
@@ -388,7 +413,7 @@ def test_given_naive_timestamp_when_cache_checked_then_age_skipped(
 def test_given_hooks_state_module_when_locating_last_error_then_it_decides(
     tmp_path: Path,
 ) -> None:
-    env = {"CLAUDE_PLUGIN_DATA": str(tmp_path)}
+    env = {"PRAGMATIC_ARCH_HOME": str(tmp_path)}
     real = doctor.last_error_path(env)
     assert real == state_dir(env) / "last-error.json"
     custom = types.ModuleType("state")

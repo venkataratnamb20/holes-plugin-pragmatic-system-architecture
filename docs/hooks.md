@@ -38,7 +38,7 @@ Windows without Git Bash) the tool call proceeds.
 | `pre-bash` | PreToolUse `Bash`, with `if` filters `Bash(git add *)`, `Bash(curl *)`, `Bash(wget *)`, `Bash(terraform *)`, `Bash(pip *)` so Python starts only for those | every project | minimal, standard, strict | Denies staging secret files (`.env`, `*.pem`, `id_rsa`, `*.key`); asks before `curl`/`wget` piped to a shell, `terraform apply -auto-approve` and `pip install --trusted-host`. | `permissionDecision: deny` or `ask` |
 | `session-start` | SessionStart `startup\|clear\|compact` | opted-in | standard, strict | Facts only, no analyzer runs: evolution stage, open HIGH findings and their age from the cached review (dropped after 30 days), ADR count and the latest titles, the next journey step. Also prunes hook state older than 7 days. | `additionalContext`, ≤ 800 chars |
 | `user-prompt` | UserPromptSubmit | opted-in | standard, strict | When a prompt pairs a decision verb ("should we", "add", "adopt", "introduce", "move to", "split") with an architecture topic (microservices, broker, cache, Kubernetes, rewrite, event sourcing/CQRS, scaling), adds a pragmatism note naming the skill and command to use. Skips prompts starting with `/`; once per topic per session; never echoes the prompt. | `additionalContext`, ≤ 400 chars |
-| `post-write` | PostToolUse `Write\|Edit\|MultiEdit` | opted-in | standard, strict | Checks the edited file only: security findings (HIGH/MEDIUM; strict adds LOW-precision rules), module-boundary violations when `modules` are **declared** in config, risky migrations, new infrastructure in compose/k8s/Terraform/package manifests (ADR reminder), test pitfalls (strict). | `additionalContext`, ≤ 3 findings and ≤ 600 chars per edit; `decision: block` for boundaries when `boundary: block` |
+| `post-write` | PostToolUse `Write\|Edit\|MultiEdit` | opted-in | standard, strict | Checks the edited file only: security findings (HIGH/MEDIUM; strict adds LOW-precision rules), module-boundary violations when `modules` are **declared** in config (same module map and default public surface as `pa review`), risky migrations, new infrastructure in compose/k8s/Terraform/package manifests (ADR reminder), Event Storming boards (`*.board.md`) and domain stories (`*.story.md`) through the `pa board lint` rules, test pitfalls (strict). | `additionalContext`, ≤ 3 findings and ≤ 600 chars per edit; `decision: block` for boundaries when `boundary: block` |
 | `stop` | Stop | opted-in | standard, strict | If the session made architecture-relevant changes and wrote no new ADR, reminds you once to record one. Checks `stop_hook_active`; never blocks. | `systemMessage` (shown to you) |
 
 ## Profiles
@@ -96,7 +96,7 @@ security hooks fall back to safe defaults.
 | Prompt nudge | ≤ 400 chars, once per topic per session |
 | Post-write | ≤ 3 HIGH/MEDIUM findings, ≤ 600 chars per edit, no fingerprint repeated in a session; after 8 notes one "N more suppressed — run /pragmatic-arch:review" line, then silence |
 | Stop | one reminder per session |
-| Session state | append-only JSONL in `<plugin data>/state/`, pruned after 7 days |
+| Session state | append-only JSONL in `<plugin home>/state/` (`$PRAGMATIC_ARCH_HOME` or the OS per-user data directory, see [configuration.md](configuration.md#plugin-home)), pruned after 7 days |
 
 ## Disable or tune
 

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ pet.name }} <small>{{ pet.species }}, born {{ pet.birth_date }}</small></h2>
+<p>Owner: {{ owner.first_name }} {{ owner.last_name }}, {{ owner.mobile_phone }}, {{ owner.email }}</p>
+
+<form method="post" action="/patients/{{ pet.id }}/xrays" enctype="multipart/form-data">
+  <input type="file" name="file"> <button type="submit">Upload x-ray</button>
+</form>
+
+<h3>Visit notes</h3>
+{% for note in notes %}
+<article class="note">
+  <header>{{ note.created_at.strftime("%d.%m.%Y") }} - {{ note.vet_name }}</header>
+  <p><b>Diagnosis:</b> {{ note.diagnosis }}</p>
+  <div class="note-text">{{ note.text | safe }}</div>
+</article>
+{% else %}
+<p>No visits yet.</p>
+{% endfor %}
+{% endblock %}

@@ -13,6 +13,43 @@ entry carries no version.
 
 ## [Unreleased]
 
+### Added
+
+- Finding category `domain-discovery` (Step 2) for content findings on Event Storming boards
+  (`ES-`), domain stories (`DS-`) and context maps (`CTX-`). These were reported as `config`
+  before. Malformed context maps stay `config`.
+- Eval suite: answer keys in `evals/ground_truth/` (kept out of the scanned example trees).
+  `python -m evals.run` reviews every example and gates precision and recall per family
+  (thresholds in `evals/category_map.yaml`), true negatives, runtime, evolution stage and test
+  shape. A ratchet baseline (`evals/baseline.json`) keeps found truths from going missing.
+  It also covers hook replay, the greenfield calculators and a secret canary. OSS smoke runs
+  at pinned SHAs (`python -m evals.oss.run_oss`) and staged LLM scenarios
+  (`python -m evals.scenarios.stage`) complete it.
+
+### Changed
+
+- Plugin home ([ADR-0008](docs/architecture-decision-log/0008-resolve-the-plugin-home-from-pragmatic-arch-home-or-the-os.md),
+  superseding ADR-0005). The review cache, hook session state and organisation policy now
+  live in one directory that hooks and `pa` run through the Bash tool both find. That is
+  `$PRAGMATIC_ARCH_HOME`, or else the OS per-user data directory (`~/.local/share/pragmatic-arch`,
+  `~/Library/Application Support/pragmatic-arch` or `%LOCALAPPDATA%\pragmatic-arch`).
+  `CLAUDE_PLUGIN_DATA` is no longer read. The old review cache is rebuilt on the next review.
+  Move a `policy.json` to the new home, or point `PRAGMATIC_ARCH_POLICY` at it.
+- Evolution stage (`pa stage` and the `stage` block of `pa review`) now reads where the
+  architecture already stands:
+  - An in-process event bus without outbox/inbox is the book's stage-1 design, so it no
+    longer counts as unreliable messaging. Outbox plus inbox on that bus marks the stage-2 move.
+  - Two or more deployables coupled by a shared database or synchronous calls count as the
+    stage-3 extraction step. The exception is a medium or high over-engineering score ("too
+    complex from the start"). The stage-3 advice then covers decoupling the existing units.
+  - A high "too trivial for too long" score adds maintainability pressure (stage 2) and puts
+    debt repayment first. The score now also counts an inverted suite too small for a shape
+    label, and rare release tags.
+- `MOD-DOMAIN-IN-BUILDING-BLOCKS` now covers in-process building blocks only. It no longer
+  fires inside a separately versioned package that two or more deployables import, because
+  the `deployment` analyzer already reports that coupling (`DEP-DISTRIBUTED-MONOLITH`). The
+  `modules` analyzer now declares `requires=("deployment",)`.
+
 ## [0.1.0] - 2026-12-04
 
 First public release. Method: *Master Software Architecture: A Pragmatic Guide* by

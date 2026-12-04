@@ -1,0 +1,115 @@
+# Category vocabulary used by the deterministic evals (reviews/R4-evals-enterprise.md §1-§2).
+#
+# Every category term in evals/ground_truth/*.yaml must resolve through this file:
+#   1. a real finding category (pragmatic_arch.core.model.CATEGORIES), or
+#   2. an eval-only design category (graded by agents or calculators, never by analyzers), or
+#   3. an alias below (source vocabulary of the original answer keys), or
+#   4. an OSS coarse family below (expands to several real categories).
+# Anything else is a harness error (evals/match.py raises UnknownCategoryError).
+schema_version: 1
+
+# Source term -> canonical category (R4 §2 table).
+aliases:
+  exposed-passwords: exposed-secret
+  path-as-download-parameter: path-traversal
+  supply-chain-risk: supply-chain
+  hot-spot: hotspot
+  # SPEC-v1.1 renamed the core category; GB-03/GB-06 were re-filed explicitly in the
+  # greenfield key (deployment-style / over-engineering), so this alias only covers
+  # release-strategy meanings.
+  deployment-strategy: release-strategy
+
+# Eval-only design categories (greenfield brief). Never produced by `pa review`.
+design_categories:
+  - architectural-driver
+  - deployment-style
+  - evolution
+  - scale-estimate
+  - sla-target
+  - subdomain
+  - testing-strategy
+
+# OSS EXPECTATIONS.yaml coarse families -> real categories (R4 §2).
+oss_families:
+  modularity: [boundary-violation, cyclic-dependency, undeclared-dependency, god-module,
+               anemic-domain-model]
+  communication: [missing-outbox, missing-dlq, sync-call-chain, missing-idempotency]
+  data: [shared-database, breaking-migration, unencrypted-sensitive-data]
+  deployment: [distributed-monolith, over-engineering, infra-misconfiguration]
+  release-ci: [no-ci, release-cadence, long-lived-branch, stale-feature-flag, release-strategy,
+               distributed-monolith]
+  testing: [missing-tests, inverted-test-pyramid, test-shape-mismatch,
+            fake-infrastructure-in-tests, flaky-test-marker]
+  adr: [no-adr, adr-format]
+  security: [idor, dos-exposure, unnecessary-public-endpoint, path-traversal,
+             unencrypted-sensitive-data, sensitive-data-in-logs, supply-chain, xss,
+             sql-injection, infra-misconfiguration, exposed-secret, password-storage,
+             security-other]
+  code-health: [tech-debt, hotspot, god-module, knowledge-silo, change-coupling]
+  evolution-stage: [over-engineering]
+  drivers: [holism-gap]
+  # Step 2 domain discovery: Event Storming boards, domain stories and context-map content
+  # (SPEC-v1.1 category), plus the domain-model findings they lead to.
+  domain: [domain-discovery, anemic-domain-model]
+
+# Gate families (R4 §1 table). Thresholds are the R4 numbers; `source` says where each row
+# comes from. A family is gated only when it has >= `min_items` statically detectable truths
+# across the sample projects. Never lower a number here without a reviewed reason in
+# evals/results/latest.md ("Threshold changes").
+min_items: 5
+families:
+  exposed-secret:
+    categories: [exposed-secret]
+    recall_high: 1.00
+    recall_all: 0.95
+    precision: 0.95
+    source: R4 §1 row 1
+  injection:
+    categories: [sql-injection, xss, path-traversal]
+    recall_high: 0.90
+    recall_all: 0.85
+    precision: 0.85
+    source: R4 §1 row 2
+  security-static:
+    categories: [idor, dos-exposure, unnecessary-public-endpoint, unencrypted-sensitive-data,
+                 supply-chain]
+    recall_high: 0.60
+    recall_all: 0.50
+    precision: 0.70
+    source: R4 §1 row 3 (static; with agents recall >= 0.85 is graded by scenarios)
+  security-config:
+    # Not listed in R4 §1. These Step-8 categories are assigned the R4 "static security"
+    # row explicitly (not silently) so every seeded security truth is gated somewhere.
+    categories: [sensitive-data-in-logs, infra-misconfiguration, password-storage,
+                 security-other]
+    recall_high: 0.60
+    recall_all: 0.50
+    precision: 0.70
+    source: R4 §1 row 3 applied to the remaining Step-8 categories (eval addition)
+  structure:
+    categories: [boundary-violation, cyclic-dependency, shared-database, undeclared-dependency]
+    recall_high: 0.90
+    recall_all: 0.90
+    precision: 0.90
+    source: R4 §1 row 4
+  distribution:
+    categories: [distributed-monolith, sync-call-chain, missing-outbox, missing-dlq,
+                 missing-idempotency]
+    recall_high: 0.85
+    recall_all: 0.75
+    precision: 0.80
+    source: R4 §1 row 5
+  release-process:
+    categories: [no-ci, no-adr, breaking-migration, long-lived-branch]
+    recall_high: 1.00
+    recall_all: 0.90
+    precision: 0.90
+    source: R4 §1 row 6
+  testing:
+    categories: [missing-tests, inverted-test-pyramid, test-shape-mismatch,
+                 fake-infrastructure-in-tests, flaky-test-marker]
+    recall_high: 0.80
+    recall_all: 0.80
+    precision: 0.80
+    source: R4 §1 row 7 (plus the exact shape label, gated separately)
+# Categories outside every family are reported under `other` and never gated.

@@ -3,7 +3,7 @@
 Hooks run in parallel (several PostToolUse calls can overlap), so state is a log of
 small facts appended with ``O_APPEND`` -- each record is one short ``write`` -- and the
 current state is a pure fold over the log (:func:`summarise`). Files live in
-``<plugin data>/state/<sha256(session_id)[:16]>.jsonl`` inside a ``0700`` directory, so
+``<plugin home>/state/<sha256(session_id)[:16]>.jsonl`` inside a ``0700`` directory, so
 a hostile ``session_id`` can never pick the path; SessionStart prunes files older than
 seven days.
 
@@ -111,11 +111,11 @@ def state_path(environ: Mapping[str, str], session_id: str) -> Path:
     """Return the state file of a session.
 
     Args:
-        environ: Environment (plugin data dir).
+        environ: Environment (locates the plugin home).
         session_id: Claude Code session id.
 
     Returns:
-        ``<plugin data>/state/<key>.jsonl``.
+        ``<plugin home>/state/<key>.jsonl``.
     """
     return state_dir(environ) / f"{session_key(session_id)}{STATE_SUFFIX}"
 
@@ -275,10 +275,10 @@ def last_error_path(environ: Mapping[str, str]) -> Path:
     """Return where the last hook error is kept.
 
     Args:
-        environ: Environment (plugin data dir).
+        environ: Environment (locates the plugin home).
 
     Returns:
-        ``<plugin data>/state/last-error.json``.
+        ``<plugin home>/state/last-error.json``.
     """
     return state_dir(environ) / ERROR_FILENAME
 
@@ -293,7 +293,7 @@ def record_error(
     exception text never reaches the disk.
 
     Args:
-        environ: Environment (plugin data dir).
+        environ: Environment (locates the plugin home).
         event: Hook event (``pre-write`` ...), ``""`` when unknown.
         error_type: Exception class name or failure kind (``Timeout``, ``InputError``).
         message: Human-readable detail.

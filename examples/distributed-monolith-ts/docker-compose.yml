@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fernleaf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: fernleaf
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fernleaf"]
+      interval: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: fernleaf
+      RABBITMQ_DEFAULT_PASS: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "127.0.0.1:15672:15672"
+
+  orders:
+    build: { context: ., dockerfile: services/orders/Dockerfile }
+    environment: &service-env
+      DATABASE_URL: postgres://fernleaf:${POSTGRES_PASSWORD:-postgres}@postgres:5432/fernleaf
+      AMQP_URL: amqp://fernleaf:${POSTGRES_PASSWORD:-postgres}@rabbitmq:5672
+      INVENTORY_URL: http://inventory:3001
+      PAYMENTS_URL: http://payments:3002
+      GATEWAY_URL: http://gateway-mock:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_started }
+      inventory: { condition: service_started }
+
+  inventory:
+    build: { context: ., dockerfile: services/inventory/Dockerfile }
+    environment: *service-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_started }
+      payments: { condition: service_started }
+
+  payments:
+    build: { context: ., dockerfile: services/payments/Dockerfile }
+    environment: *service-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  gateway-mock:
+    image: wiremock/wiremock:3.5.4
+    volumes:
+      - ./dev/gateway-mappings:/home/wiremock/mappings:ro

@@ -1,0 +1,18 @@
+[project]
+name = "toolshed"
+version = "0.9.0"
+description = "Neighbourhood tool library: members borrow drills, ladders and tile saws for a small daily fee."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers"
+markers = [
+    "integration: uses a real (in-memory) SQLite database",
+    "e2e: drives the whole application through the composition root",
+]

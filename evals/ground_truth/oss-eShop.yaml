@@ -1,0 +1,248 @@
+# OSS smoke-eval answer key for eShop (not vendored: clone https://github.com/dotnet/eShop at the pinned sha).
+# Split from testbed/oss/EXPECTATIONS.yaml; `oss_category` is the original coarse family,
+# `category` the real categories it maps to (evals/category_map.yaml). kind: defect items are
+# scored for recall (report only); positive/context items are informational; fp-check items
+# became true_negatives. Paths are relative to the repository root.
+schema_version: 2
+project: eShop
+migrated_from: testbed/oss/EXPECTATIONS.yaml (schema_version 1)
+kind: oss
+world: open
+url: https://github.com/dotnet/eShop
+sha: f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
+clone_depth: 200
+line_tolerance: 3
+expected_style: microservices / services-based architecture orchestrated by .NET Aspire
+expected_stage:
+  stage: 3
+  label: growth
+  raw: growth (Ordering service at complexity-stage tactics); lockstep monorepo release
+findings:
+- id: ES-01
+  kind: defect
+  oss_category: security
+  category:
+  - unnecessary-public-endpoint
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: src/Catalog.API/Apis/CatalogApi.cs
+  line: null
+  description: Catalog write endpoints (POST /items, PUT /items, PUT /items/{id}, DELETE /items/{id})
+    have no RequireAuthorization and Catalog.API never calls AddDefaultAuthentication (contrast src/Ordering.API/Program.cs,
+    src/Webhooks.API/Program.cs).
+- id: ES-02
+  kind: defect
+  oss_category: security
+  category:
+  - unnecessary-public-endpoint
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: src/eShop.AppHost/Extensions.cs
+  line: null
+  description: Externally exposed mobile-bff (YARP) has catch-all route /api/catalog/{*any} with no HTTP
+    method restriction, exposing ES-01's unauthenticated writes.
+- id: ES-03
+  kind: defect
+  oss_category: communication
+  category:
+  - missing-dlq
+  expected_detector: MSG-NO-DLQ
+  confidence: high
+  severity: high
+  file: src/EventBusRabbitMQ/RabbitMQEventBus.cs
+  line: null
+  description: Consumer acks messages even when the handler throws, no dead-letter exchange (code comment
+    admits it); a 'throw-fake-exception' test hook sits in the production receive path.
+- id: ES-04
+  kind: defect
+  oss_category: communication
+  category:
+  - missing-outbox
+  expected_detector: MSG-DUAL-WRITE
+  confidence: high
+  severity: high
+  file: src/Ordering.API/Application/IntegrationEvents/OrderingIntegrationEventService.cs
+  line: null
+  description: 'Outbox (IntegrationEventLogEF) without a relay: events published inline after commit,
+    failures marked Failed and never retried (IntegrationEventLogService retrieves only NotPublished for
+    the current transaction). Basket, OrderProcessor and PaymentProcessor publish with no outbox.'
+- id: ES-05
+  kind: defect
+  oss_category: communication
+  category:
+  - distributed-monolith
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: src/EventBusRabbitMQ/RabbitMQEventBus.cs
+  line: null
+  description: Integration event contracts are duplicated per service (e.g. OrderStatusChangedToPaidIntegrationEvent
+    in Ordering.API, Catalog.API, WebApp, Webhooks.API) and coupled only by CLR type name used as routing
+    key (@event.GetType().Name); no schema/versioning, no contract tests.
+- id: ES-06
+  kind: defect
+  oss_category: data
+  category:
+  - shared-database
+  expected_detector: DB-*
+  confidence: high
+  severity: high
+  file: src/OrderProcessor/Services/GracePeriodOrdersRepository.cs
+  line: null
+  description: OrderProcessor reads Ordering's table ordering.orders with raw SQL - shared database between
+    two deployables; AppHost makes it wait for ordering-api because ordering-api owns the EF migrations
+    (src/eShop.AppHost/AppHost.cs).
+- id: ES-07
+  kind: context
+  oss_category: data
+  category:
+  - supply-chain
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/eShop.AppHost/AppHost.cs
+  line: null
+  description: Database-per-service on one Postgres server (catalogdb, identitydb, orderingdb, webhooksdb)
+    + Redis for Basket; image ankane/pgvector:latest is unpinned.
+- id: ES-08
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: src/Identity.API/Program.cs
+  line: null
+  alt_paths:
+  - src/Identity.API/Configuration/Config.cs
+  - src/Identity.API/UsersSeed.cs
+  description: 'AddDeveloperSigningCredential() and KeyManagement.Enabled=false with ''TODO: Remove ...
+    in production''; hard-coded client secrets "secret" (src/Identity.API/Configuration/Config.cs); users
+    alice/bob seeded with Pass123$ in every environment (src/Identity.API/UsersSeed.cs).'
+- id: ES-09
+  kind: defect
+  oss_category: modularity
+  category:
+  - cyclic-dependency
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: src/eShop.AppHost/AppHost.cs
+  line: null
+  description: Cyclic dependency Identity <-> all client apps for callback URLs (acknowledged in comment).
+- id: ES-10
+  kind: defect
+  oss_category: release-ci
+  category:
+  - distributed-monolith
+  expected_detector: DEP-*
+  confidence: medium
+  severity: medium
+  file: .github/workflows/pr-validation.yml
+  line: null
+  description: All services built/tested together via one solution filter (eShop.Web.slnf) in one pipeline
+    - lockstep release; shared code via ProjectReference (EventBusRabbitMQ, IntegrationEventLogEF, ServiceDefaults)
+    and linked source files (src/Shared/*.cs via <Compile Include=...>) -> distributed-monolith risk.
+- id: ES-11
+  kind: defect
+  oss_category: testing
+  category:
+  - missing-tests
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: tests
+  line: null
+  description: No consumer-driven contract tests and no architecture tests; functional tests run against
+    Aspire-hosted real containers (Postgres/Redis/RabbitMQ); only 3 Playwright E2E tests (e2e/*.spec.ts).
+- id: ES-12
+  kind: positive
+  oss_category: communication
+  category:
+  - missing-idempotency
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/Ordering.Infrastructure/Idempotency/RequestManager.cs
+  line: null
+  description: 'Positive: idempotent command handling via x-requestid header + IdentifiedCommand (src/Ordering.API/Application/Commands/IdentifiedCommandHandler.cs).'
+- id: ES-14
+  kind: context
+  oss_category: deployment
+  category: []
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: src/eShop.AppHost/AppHost.cs
+  line: null
+  description: Deployment target is defined in code (AddAzureContainerAppEnvironment("aca")); no Dockerfiles,
+    Bicep, Helm or Kubernetes manifests are tracked; image scripts in build/acr-build/ and build/multiarch-manifests/.
+- id: ES-15
+  kind: defect
+  oss_category: adr
+  category:
+  - no-adr
+  expected_detector: HOL-NO-ADR
+  confidence: high
+  severity: high
+  file: null
+  line: null
+  evidence_path: README.md
+  description: No ADRs or decision log anywhere in the repo.
+- id: ES-16
+  kind: defect
+  oss_category: security
+  category:
+  - security-other
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: src/Webhooks.API/Services/GrantUrlTesterService.cs
+  line: null
+  description: Server-side HTTP requests to user-supplied webhook/grant URLs with only a same-origin check
+    between two user inputs (SSRF surface); token value logged.
+- id: ES-17
+  kind: context
+  oss_category: code-health
+  category:
+  - tech-debt
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs
+  line: null
+  description: Payment is simulated via configuration flag PaymentOptions:PaymentSucceeded - no real payment
+    integration or anti-corruption layer.
+- id: ES-18
+  kind: context
+  oss_category: data
+  category:
+  - release-strategy
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: src/Shared/MigrateDbContextExtensions.cs
+  line: null
+  description: EF Core migrations + seeding run at service startup as a hosted service in each owning
+    service.
+true_negatives:
+- id: ES-13-1
+  category: &id001
+  - anemic-domain-model
+  file: src/Catalog.API
+  line: null
+  oss_category: modularity
+  why_correct: 'Per-service internal architecture differs deliberately: Ordering = DDD aggregates + MediatR
+    CQRS (Domain/Infrastructure/API split); Catalog = CRUD minimal API; Basket = gRPC + Redis. Reviewer
+    should not flag as inconsistency.'
+- id: ES-13-2
+  category: *id001
+  file: src/Basket.API
+  line: null
+  oss_category: modularity
+  why_correct: 'Per-service internal architecture differs deliberately: Ordering = DDD aggregates + MediatR
+    CQRS (Domain/Infrastructure/API split); Catalog = CRUD minimal API; Basket = gRPC + Redis. Reviewer
+    should not flag as inconsistency.'

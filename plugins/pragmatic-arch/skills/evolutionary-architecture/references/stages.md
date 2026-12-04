@@ -56,11 +56,11 @@ devices look like? What does the competency matrix say?
 
 **Result table (case).**
 
-| Area | Decision |
+| Concern | Choice in the case |
 |---|---|
-| Deployment strategy | Single unit (modular monolith) |
-| Production code projects | 1 |
-| Code structure | Vertical slices inside module folders |
+| How it ships | One deployable: a modular monolith |
+| Projects holding production code | One |
+| Layout of the code | Vertical slices inside module folders |
 | Communication | Sync via public facade (no HTTP) + async via in-memory queue |
 | Database | Single DB, schema per module |
 

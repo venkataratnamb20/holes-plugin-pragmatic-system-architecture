@@ -5,11 +5,12 @@ evolution stage, open high findings, the latest decisions and the next journey s
 keeps that context in view without running any analyzer (≤ 800 characters, written as
 facts, never as instructions).
 
-Trust boundary (R4 enterprise review): the review cache lives in the plugin data
-directory, but it is still validated against the report schema and only enums, counts,
-rule ids and path-shaped strings are rendered; anything else in it is ignored. ADR
-titles come from file names restricted to ``[a-z0-9-]``. Findings older than 30 days
-are dropped. The hook also prunes session state older than seven days.
+Trust boundary (R4 enterprise review): the review cache lives in the plugin home
+(``core.paths``), outside the repository, but it is still validated against the report
+schema and only enums, counts, rule ids and path-shaped strings are rendered; anything
+else in it is ignored. ADR titles come from file names restricted to ``[a-z0-9-]``.
+Findings older than 30 days are dropped. The hook also prunes session state older than
+seven days.
 """
 
 from __future__ import annotations
@@ -233,7 +234,7 @@ def load_cache(root: Path, environ: Mapping[str, str]) -> CachedReview | None:
 
     Args:
         root: Project root.
-        environ: Environment (plugin data dir).
+        environ: Environment (locates the plugin home).
 
     Returns:
         The validated facts, or ``None`` when missing, oversized or invalid.

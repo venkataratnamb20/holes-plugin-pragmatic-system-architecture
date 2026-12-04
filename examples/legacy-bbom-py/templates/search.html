@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<form method="get" action="/patients/search">
+  <input name="q" value="{{ q }}" placeholder="Pet or owner name">
+  <button type="submit">Search</button>
+</form>
+<p>Results for <b>{{ q }}</b>:</p>
+<table>
+  <tr><th>Pet</th><th>Species</th><th>Owner</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td><a href="/patients/{{ row.id }}">{{ row.name }}</a></td>
+    <td>{{ row.species }}</td>
+    <td>{{ row.last_name }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

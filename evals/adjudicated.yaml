@@ -1,0 +1,35 @@
+# Reviewer verdicts for open-world findings (R4 §1). An unmatched finding in an open-world
+# project (legacy-bbom-py, the OSS repos) counts as a false positive until it has a verdict
+# here. Key: project + finding fingerprint (line-independent; it changes when the rule id,
+# path, key or evidence changes, so stale entries simply stop applying).
+# verdict: tp (correct, just not seeded) | fp (wrong). Keep the note specific.
+schema_version: 1
+entries:
+  - project: legacy-bbom-py
+    fingerprint: 3e676a78bdc2f1b11de9135731c17dd91b736321
+    rule: SEC-DOS-009
+    verdict: tp
+    reviewer: evals-agent
+    date: 2026-12-04
+    note: No rate limiting anywhere in app.py (login, search, partner export); true posture gap.
+  - project: legacy-bbom-py
+    fingerprint: 46cc46a669d9e7139080cad3d17ec3879c7965d5
+    rule: SEC-SUPPLY-010
+    verdict: tp
+    reviewer: evals-agent
+    date: 2026-12-04
+    note: No Dependabot/Renovate configuration exists; true, complements LB-20..22.
+  - project: legacy-bbom-py
+    fingerprint: 3975e1f455f4e0640f0f0c4d1561f02a0573e57f
+    rule: SEC-SUPPLY-007
+    verdict: tp
+    reviewer: evals-agent
+    date: 2026-12-04
+    note: "Dockerfile:1 FROM python:latest is unpinned (LB-24 mentions it under infra-misconfiguration)."
+  - project: legacy-bbom-py
+    fingerprint: f959a5cb0c72950761486652f58a955f2f57c623
+    rule: SEC-CRYPT-001
+    verdict: fp
+    reviewer: evals-agent
+    date: 2026-12-04
+    note: "migrations/001_init.sql:40 `diagnosis TEXT` holds a pet's diagnosis, not personal medical data."

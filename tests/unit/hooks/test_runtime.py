@@ -74,7 +74,7 @@ def _run(
         handler,
         stdin=stdin,  # type: ignore[arg-type]
         stdout=out,
-        env={"CLAUDE_PLUGIN_DATA": os.environ["CLAUDE_PLUGIN_DATA"], **(environ or {})},
+        env={"PRAGMATIC_ARCH_HOME": os.environ["PRAGMATIC_ARCH_HOME"], **(environ or {})},
         event="stop",
         clock=lambda: 100.0,
         budget_s=budget,
@@ -171,7 +171,7 @@ def test_write_failure_is_swallowed(tmp_path: Path) -> None:
         _echo,
         stdin=io.BytesIO(b"{}"),
         stdout=BrokenWrite(),
-        env={"CLAUDE_PLUGIN_DATA": str(tmp_path)},
+        env={"PRAGMATIC_ARCH_HOME": str(tmp_path)},
         clock=lambda: 0.0,
         watchdog=dog,
     )
@@ -270,7 +270,7 @@ def test_run_prints_load_tracebacks_only_in_debug(
 
 
 def _last_error() -> Path:
-    return Path(os.environ["CLAUDE_PLUGIN_DATA"]) / "state" / "last-error.json"
+    return Path(os.environ["PRAGMATIC_ARCH_HOME"]) / "state" / "last-error.json"
 
 
 def test_bad_input_handler_errors_and_timeouts_are_recorded() -> None:
@@ -326,7 +326,7 @@ def test_watchdog_kills_a_hanging_handler_without_output(tmp_path: Path) -> None
             time.sleep(30)
             return hio.SystemMessage("too late")
         sys.exit(run_hook(hang, stdin=io.BytesIO(b"{{}}"), stdout=sys.stdout,
-                          env={{"CLAUDE_PLUGIN_DATA": {str(tmp_path)!r}}},
+                          env={{"PRAGMATIC_ARCH_HOME": {str(tmp_path)!r}}},
                           clock=time.monotonic, budget_s=0.3, event="stop"))
         """
     )

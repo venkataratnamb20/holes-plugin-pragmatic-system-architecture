@@ -122,9 +122,16 @@ class InteractionPolicy(Protocol):
 class Prescription:
     """Aggregate root. The only way to change a prescription and its drugs."""
 
-    def __init__(self, prescription_id: UUID, doctor_id: UUID, patient_id: UUID, *,
-                 drugs: tuple[Drug, ...] = (), status: Status = Status.DRAFT,
-                 provided_at: datetime | None = None) -> None:
+    def __init__(
+        self,
+        prescription_id: UUID,
+        doctor_id: UUID,
+        patient_id: UUID,
+        *,
+        drugs: tuple[Drug, ...] = (),
+        status: Status = Status.DRAFT,
+        provided_at: datetime | None = None,
+    ) -> None:
         # Also used by the repository to restore state; new ones go through prepare().
         self._id, self._doctor_id, self._patient_id = prescription_id, doctor_id, patient_id
         self._drugs, self._status, self._provided_at = list(drugs), status, provided_at
@@ -152,13 +159,21 @@ class Prescription:
     def drugs(self) -> tuple[Drug, ...]:
         return tuple(self._drugs)  # a copy: callers cannot mutate the inner list
 
-    def add_drug(self, drug: Drug, *, by: UUID, patient_drugs: frozenset[Drug],
-                 interactions: InteractionPolicy) -> None:
+    def add_drug(
+        self,
+        drug: Drug,
+        *,
+        by: UUID,
+        patient_drugs: frozenset[Drug],
+        interactions: InteractionPolicy,
+    ) -> None:
         _require(by == self._doctor_id, "only the preparing doctor may change it")
         _require(self._status is Status.DRAFT, "a provided prescription is immutable")
         _require(len(self._drugs) < MAX_DRUGS, f"at most {MAX_DRUGS} drugs")
-        _require(not interactions.conflicts(drug, patient_drugs | frozenset(self._drugs)),
-                 "adverse interaction with current drugs")
+        _require(
+            not interactions.conflicts(drug, patient_drugs | frozenset(self._drugs)),
+            "adverse interaction with current drugs",
+        )
         self._drugs.append(drug)
         self._events.append(DrugAdded(self._id, drug))
 
@@ -220,8 +235,13 @@ class ProvidePrescription:
     prescription_id: UUID
 
 
-def provide_prescription(command: ProvidePrescription, *, repository: PrescriptionRepository,
-                         insurance: InsuranceChecker, now: Callable[[], datetime]) -> None:
+def provide_prescription(
+    command: ProvidePrescription,
+    *,
+    repository: PrescriptionRepository,
+    insurance: InsuranceChecker,
+    now: Callable[[], datetime],
+) -> None:
     """Load one aggregate, call one method, save it with its events (one transaction)."""
     prescription = repository.get(command.prescription_id)
     if prescription is None:

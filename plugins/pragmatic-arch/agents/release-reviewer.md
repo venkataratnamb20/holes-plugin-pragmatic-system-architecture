@@ -1,6 +1,6 @@
 ---
 name: release-reviewer
-description: Use when a review shows MEDIUM+ Step 5 findings or the user asks if CI/CD, deployment strategy, migrations, branch lifetime or feature flags fit the SLA and team. Read-only release-readiness review with file:line evidence.
+description: Use when a review shows MEDIUM+ Step 5 findings or the user asks if CI/CD, deployment strategy, migrations, branch lifetime or feature flags fit the SLA and team. Read-only; cites file:line.
 tools: Read, Grep, Glob, Bash
 model: inherit
 skills:

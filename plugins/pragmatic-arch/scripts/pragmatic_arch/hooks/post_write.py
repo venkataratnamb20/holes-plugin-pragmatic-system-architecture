@@ -3,13 +3,17 @@
 Checks on the edited file only (never a repository walk), each skipped when its analyzer
 is unavailable or the soft budget is used up:
 
-* module boundaries -- only when modules are DECLARED in ``.pragmatic-arch.json``
-  (Book Steps 4 and 7: a modular monolith keeps modules talking through public APIs);
+* module boundaries -- only when modules are DECLARED in ``.pragmatic-arch.json``, using
+  the same declared map as ``pa review`` (``lang.discovery.declared_modules``, so modules
+  without ``public`` get the default public surface) (Book Steps 4 and 7: a modular
+  monolith keeps modules talking through public APIs);
 * security rules at the profile's precision floor (non-blocking, Book Step 8);
 * migration lint (Book Step 5: backward-compatible, expand/contract changes);
 * infrastructure additions -- one reminder per component per session that a new
   component needs a driver and an ADR (Book Step 7, Architecture Decision Log);
-* test pitfalls in the strict profile (Book Step 6).
+* test pitfalls in the strict profile (Book Step 6);
+* Event Storming boards (``*.board.md``) and domain stories (``*.story.md``) through the
+  workshop linter (Book Step 3: domain discovery).
 
 Noise budget (SPEC v1.1 C.4): HIGH/MEDIUM only, ≤ 3 items and ≤ 600 characters per
 edit, a fingerprint is never repeated within a session, and after 8 injections one
@@ -47,6 +51,8 @@ MAX_INJECTIONS = 8
 MAX_COMPONENTS = 5
 _COMPONENT_CHARS = 40
 _RANK_BLOCKING, _RANK_HIGH, _RANK_REMINDER, _RANK_MEDIUM = 0, 1, 2, 3
+WORKSHOP_SUFFIXES: tuple[str, ...] = (".board.md", ".story.md")
+"""Workshop artifacts linted on edit (``pa board lint`` formats)."""
 
 
 @dataclass(frozen=True)
@@ -167,6 +173,23 @@ def _pitfalls(env: HookEnv, rel: str, content: str) -> tuple[Finding, ...]:
     return ()
 
 
+def _workshop(env: HookEnv, rel: str, content: str) -> tuple[Finding, ...]:
+    """Lint an edited Event Storming board or domain story.
+
+    Args:
+        env: Hook environment.
+        rel: Edited path.
+        content: File content.
+
+    Returns:
+        The lint report's findings (empty for other files or when the linter is unavailable).
+    """
+    if not rel.lower().endswith(WORKSHOP_SUFFIXES):
+        return ()
+    report = fx.invoke(env, fx.WORKSHOP, "lint_document", rel, content)
+    return fx.as_findings(getattr(report, "findings", ()))
+
+
 def analyse(env: HookEnv, project: Project, rel: str, content: str, old: str) -> Analysis:
     """Run every applicable check on the edited file.
 
@@ -183,8 +206,9 @@ def analyse(env: HookEnv, project: Project, rel: str, content: str, old: str) ->
     cfg, policy = project.config, project.policy
     boundary: tuple[Finding, ...] = ()
     if cfg.modules and policy.boundary != "off" and not env.expired():
-        modules = ModuleMap.from_config(cfg)
-        boundary = fx.call_findings(env, fx.MODULES, "check_file", rel, content, modules, cfg)
+        modules = fx.invoke(env, fx.DISCOVERY, "declared_modules", cfg)
+        if isinstance(modules, ModuleMap):  # discovery unavailable: skip, never guess
+            boundary = fx.call_findings(env, fx.MODULES, "check_file", rel, content, modules, cfg)
     security: tuple[Finding, ...] = ()
     if not env.expired():
         scanned = fx.call_findings(
@@ -195,12 +219,14 @@ def analyse(env: HookEnv, project: Project, rel: str, content: str, old: str) ->
         () if env.expired() else fx.call_findings(env, fx.RELEASE, "lint_migration", rel, content)
     )
     pitfalls = _pitfalls(env, rel, content) if policy.test_pitfalls and not env.expired() else ()
+    workshop = () if env.expired() else _workshop(env, rel, content)
     added = (
         ()
         if env.expired()
         else components(fx.invoke(env, fx.DEPLOYMENT, "infra_additions", rel, old, content))
     )
-    kept = fx.unsuppressed((*boundary, *security, *migration, *pitfalls), rel, content, cfg)
+    checked = (*boundary, *security, *migration, *pitfalls, *workshop)
+    kept = fx.unsuppressed(checked, rel, content, cfg)
     shown = tuple(f for f in kept if fx.shown(f))
     boundary_fps = frozenset(f.fingerprint() for f in boundary)
     migration_fps = frozenset(f.fingerprint() for f in migration)

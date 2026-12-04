@@ -20,7 +20,11 @@ Rules:
 * ``MOD-TECHNICAL-LAYER-ROOT`` (tech-debt): folders organised by technical layer
   (controllers/services/repositories) instead of business modules.
 * ``MOD-DOMAIN-IN-BUILDING-BLOCKS`` (boundary-violation): types named after a module's
-  domain inside ``shared``/``common``/``BuildingBlocks``.
+  domain inside ``shared``/``common``/``BuildingBlocks``. The rule covers in-process
+  building blocks. A separately versioned package (its own manifest with a version) that
+  two or more deployables import is the book's stage-3 building-blocks package. The
+  ``deployment`` analyzer reports domain types there as distributed-monolith coupling, so
+  this rule leaves those files alone. The deployables come from ``ctx.results["deployment"]``.
 
 Test files never produce boundary, dependency or cycle findings (tests legitimately reach
 into internals). :func:`check_file` is the single-file variant used by the post-write hook.
@@ -175,6 +179,22 @@ _DECLARATION = re.compile(
     r"\b(?:class|interface|record|struct|enum|type)[ \t]+([A-Z][A-Za-z0-9_]{0,80})"
 )
 _DOCKERFILE = re.compile(r"(?:^|/)(?:Dockerfile|Containerfile)[^/]*$")
+_CSPROJ = ".csproj"
+_VERSIONED: Mapping[str, re.Pattern[str]] = MappingProxyType(
+    {
+        "package.json": re.compile(r'"version"\s*:\s*"[^"]+"'),
+        "pyproject.toml": re.compile(r"(?m)^\s*version\s*=\s*[\"']"),
+        "setup.cfg": re.compile(r"(?m)^\s*version\s*=\s*\S"),
+        "setup.py": re.compile(r"\bversion\s*=\s*[\"']"),
+        "cargo.toml": re.compile(r"(?m)^\s*version\s*=\s*\""),
+        "pom.xml": re.compile(r"<version>\s*[^<\s]+\s*</version>"),
+        # Go modules are versioned by tags; a go.mod makes the folder its own module.
+        "go.mod": re.compile(r"(?m)^\s*module\s+\S"),
+        _CSPROJ: re.compile(r"<(PackageVersion|Version)>\s*[^<\s]+\s*</\1>"),
+    }
+)
+"""Manifest file name (lowercase; ``.csproj`` by suffix) → pattern of a declared version."""
+_GENERIC_UNIT_WORDS = frozenset({"api", "app", "server", "service", "svc"})
 
 TextOf = Callable[[str], str]
 """Reads a repository file's text (snapshot reader or the hook's in-memory text)."""
@@ -876,8 +896,129 @@ def domain_declaration(
     return None
 
 
+def _manifest_pattern(path: str) -> re.Pattern[str] | None:
+    """Return the version pattern for a package manifest path.
+
+    Args:
+        path: Repository-relative path.
+
+    Returns:
+        The pattern, or ``None`` when the file is not a known manifest.
+    """
+    base = path.rsplit("/", 1)[-1].lower()
+    return _VERSIONED.get(_CSPROJ if base.endswith(_CSPROJ) else base)
+
+
+def versioned_manifest(path: str, text: str) -> bool:
+    """Tell whether a file is a package manifest that declares its own version.
+
+    Args:
+        path: Repository-relative path (the file name picks the manifest kind).
+        text: File content.
+
+    Returns:
+        ``True`` for e.g. a ``package.json`` with ``"version"`` or a ``go.mod``.
+
+    Examples:
+        >>> versioned_manifest("common/package.json", '{"version": "1.0.0"}')
+        True
+        >>> versioned_manifest("common/README.md", "version = 1")
+        False
+    """
+    pattern = _manifest_pattern(path)
+    return pattern is not None and pattern.search(text) is not None
+
+
+def unit_key(name: str) -> str:
+    """Normalise a deployable or module name so the two can be matched.
+
+    Args:
+        name: Name such as ``Payments.API``, ``orders-service`` or ``services/orders``.
+
+    Returns:
+        Singular words without generic suffixes (``api``, ``service`` ...), joined.
+
+    Examples:
+        >>> unit_key("Payments.API"), unit_key("orders-service")
+        ('payment', 'order')
+    """
+    last = name.rsplit("/", 1)[-1]
+    return "".join(_singular(w) for w in tokens(last) if w not in _GENERIC_UNIT_WORDS)
+
+
+def _deployable_keys(ctx: Context) -> frozenset[str]:
+    """Read the deployables reported by the ``deployment`` analyzer.
+
+    Args:
+        ctx: Context (``results["deployment"]``).
+
+    Returns:
+        Their :func:`unit_key` names (empty when the analyzer did not run).
+    """
+    result = ctx.results.get("deployment")
+    listed = result.metrics.get("deployables") if result is not None else None
+    items = listed if isinstance(listed, list) else []
+    names = (d.get("name") for d in items if isinstance(d, Mapping))
+    return frozenset(unit_key(n) for n in names if isinstance(n, str)) - {""}
+
+
+def _package_roots(snap: RepoSnapshot, blocks: Sequence[str]) -> tuple[str, ...]:
+    """Find separately versioned packages inside the building-block folders.
+
+    Args:
+        snap: Repository snapshot.
+        blocks: Building-block folders.
+
+    Returns:
+        Package folders, deepest first.
+    """
+    roots = {
+        entry.path.rsplit("/", 1)[0]
+        for entry in snap.files
+        if any(under(entry.path, block) for block in blocks)
+        and versioned_manifest(entry.path, snap.read(entry.path))
+    }
+    return tuple(sorted(roots, key=lambda r: (-r.count("/"), r)))
+
+
+def shared_packages(
+    snap: RepoSnapshot,
+    blocks: Sequence[str],
+    modules: ModuleMap,
+    imports: Mapping[str, Sequence[ImportEdge]],
+    deployables: frozenset[str],
+) -> tuple[str, ...]:
+    """Find building-block packages that two or more deployables import (book stage 3).
+
+    Args:
+        snap: Repository snapshot.
+        blocks: Building-block folders.
+        modules: Module map (importing files are mapped to modules, then to deployables).
+        imports: Import edges per source file.
+        deployables: :func:`unit_key` names of the deployables.
+
+    Returns:
+        Package folders shared across deployment units.
+    """
+    if len(deployables) < 2:
+        return ()
+    roots = _package_roots(snap, blocks)
+    users: dict[str, set[str]] = {}
+    for edges in imports.values():
+        for edge in edges:
+            root = next((r for r in roots if edge.resolved and under(edge.resolved, r)), None)
+            owner = unit_key(modules.module_of(edge.source) or "")
+            if root is not None and owner in deployables:
+                users.setdefault(root, set()).add(owner)
+    return tuple(sorted(root for root, who in users.items() if len(who) >= 2))
+
+
 def _building_block_findings(
-    snap: RepoSnapshot, blocks: Sequence[str], modules: ModuleMap, ctx: Context
+    snap: RepoSnapshot,
+    blocks: Sequence[str],
+    modules: ModuleMap,
+    ctx: Context,
+    skip: Sequence[str] = (),
 ) -> tuple[list[Finding], bool]:
     """Report domain types inside shared building blocks (one finding per file).
 
@@ -886,6 +1027,7 @@ def _building_block_findings(
         blocks: Building-block folders.
         modules: Module map.
         ctx: Context (deadline).
+        skip: Packages shared across deployables (reported by the ``deployment`` analyzer).
 
     Returns:
         ``(findings, stopped at the deadline)``.
@@ -898,6 +1040,8 @@ def _building_block_findings(
         if entry.language not in CODE_LANGUAGES or is_test_path(entry.path):
             continue
         if not any(under(entry.path, block) for block in blocks):
+            continue
+        if any(under(entry.path, package) for package in skip):
             continue
         if ctx.expired():
             return out, True
@@ -988,9 +1132,9 @@ def _run(snap: RepoSnapshot, cfg: Config, ctx: Context) -> AnalyzerResult:
     )
     view = directory_view(snap)
     findings += _layer_findings(layered_dirs(view, modules))
-    blocks, stopped = _building_block_findings(
-        snap, building_block_dirs(view, modules), modules, ctx
-    )
+    block_dirs = building_block_dirs(view, modules)
+    shared = shared_packages(snap, block_dirs, modules, imports, _deployable_keys(ctx))
+    blocks, stopped = _building_block_findings(snap, block_dirs, modules, ctx, shared)
     findings += blocks
     partial = partial or stopped
     if partial:
@@ -1012,6 +1156,7 @@ ANALYZER = AnalyzerSpec(
     steps=(2, 4, 7),
     rules=RULES,
     run=_run,
+    requires=("deployment",),
     thresholds=THRESHOLDS,
 )
 """The ``modules`` analyzer registered under :mod:`pragmatic_arch.analyzers`."""

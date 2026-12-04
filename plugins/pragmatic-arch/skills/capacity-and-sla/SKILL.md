@@ -1,6 +1,6 @@
 ---
 name: capacity-and-sla
-description: "Use when any architecture number is needed: availability % to downtime, composite SLA of dependent services, RPS from user counts, instance count, storage growth and cost, scaling runway, migration payback, licence break-even or a component's cost share. Computes with `pa sla`, `pa capacity` and `pa economics`, never mental arithmetic."
+description: "Use when any architecture number is needed: availability % to downtime, composite SLA, RPS from user counts, instances, storage growth and cost, scaling runway, migration payback, licence break-even or cost share. Computes with `pa sla`, `pa capacity`, `pa economics`, never mental arithmetic."
 user-invocable: false
 ---
 

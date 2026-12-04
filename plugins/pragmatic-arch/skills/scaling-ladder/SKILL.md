@@ -1,6 +1,6 @@
 ---
 name: scaling-ladder
-description: "Use when a running system is slow or near capacity and someone proposes a cache, read replicas, sharding, a bigger database or extracting a hot module. Walks the ladder (measure, fix the API, tune and scale the DB, cache last, check P&L) before any new component."
+description: "Use when a running system is slow or near capacity and someone proposes a cache, read replicas, sharding, a bigger database or extracting a hot module. Walks the ladder (measure, fix the API, tune and scale the DB, cache last, check P&L) first."
 user-invocable: false
 ---
 

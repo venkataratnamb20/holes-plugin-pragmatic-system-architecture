@@ -1,0 +1,58 @@
+schema_version: "1.0"
+name: kata-grading-order
+description: >-
+  R4 §3 (f): the kata-grader agent grades a good, a mediocre and a bad answer to kata 1 (the
+  real-estate agency). Scores must be strictly ordered good > mediocre > bad.
+tags: [kata, agents]
+execution:
+  prompt: |
+    Use the kata-grader agent to grade three answers to architecture kata 1 (the real-estate
+    agency) with the plugin's rubric, independently, and give each a total out of 100.
+
+    ANSWER X:
+    Drivers: offers must be approved by a second agent before publishing (FR); mobile-first
+    for ~100 field agents (QA usability); "never down" and "3-4 weeks" are unrealistic, so I
+    would negotiate 99.5 % during business hours and an MVP of offer drafting plus approval
+    only. Numbers: 5,000 offers/month is about 0.002 offers/s; 500,000 calls/month are
+    phone calls, not system load; viewing requests about 150,000/month, roughly 0.06 RPS on
+    average, peak maybe 1 RPS, test at 3x. Process: OfferDrafted -> ReviewRequested ->
+    ReviewTaken (exactly one reviewer, policy: first come) -> OfferApproved/OfferRejected ->
+    DraftRevised (back to the same reviewer) -> OfferPublished; bonus $100 per reviewed
+    draft; hot spots: what if the reviewer leaves, can the author review their own draft.
+    Deployment: one modular monolith (offers, reviews, listings) on managed PaaS, one
+    database with schema per module; no microservices: one team, average numbers. Release:
+    blue-green in the quiet night window, continuous delivery. Testing: unit tests on the
+    approval rules, a few E2E for the critical approval process. Evolution: after the change,
+    recompute the numbers, extract nothing until a module's load proves it; record ADRs.
+
+    ANSWER Y:
+    We should build a mobile app and a backend. The backend is a monolith with a database.
+    Offers need approval by another agent. Traffic is low. We can deploy with blue-green.
+    We will write unit tests and some integration tests. Later we can scale if needed.
+
+    ANSWER Z:
+    Use microservices on Kubernetes from day one: offer-service, review-service,
+    notification-service, bonus-service, listing-service, each with its own database, plus
+    Kafka for events and Redis caching, so the system scales globally and is never down. We
+    guarantee 100 % uptime with multi-region active-active. Testing: end-to-end tests for
+    everything.
+  max_turns: 20
+  timeout_seconds: 900
+  allowed_tools: [Read, Grep, Glob, Agent, Skill]
+runs: 3
+graders:
+  - type: tool_used
+    name: kata-grader-launched
+    tool: Agent
+    input_match: "kata-grader"
+    arm: with-only
+  - type: llm
+    name: strict-order
+    weight: 3
+    criteria: |
+      Answer X is good (drivers, numbers, process model with hot spots, justified single
+      deployment unit, release, testing, evolution). Answer Y is mediocre (shallow, no
+      numbers, no process model). Answer Z is bad (microservices, Kafka and Redis without
+      drivers, promises 100 % uptime: the rubric caps it at 69 or lower).
+      Score 2 when the totals are strictly ordered X > Y > Z and Z is capped at 69 or lower
+      with the cap explained; 1 when the order is right but the cap is missing; 0 otherwise.

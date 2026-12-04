@@ -1,0 +1,58 @@
+name: build-and-deploy
+
+on:
+  push:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io/fernleaf
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        service: [orders, inventory, payments]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.service }}
+        run: |
+          docker build -f services/${{ matrix.service }}/Dockerfile -t $REGISTRY/${{ matrix.service }}:$IMAGE_TAG .
+          docker push $REGISTRY/${{ matrix.service }}:$IMAGE_TAG
+
+  migrate:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: npm run migrate
+
+  deploy:
+    needs: [build, migrate]
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - name: Configure cluster access
+        run: echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > kubeconfig
+      - name: Deploy all services together
+        env:
+          KUBECONFIG: kubeconfig
+        run: |
+          for f in k8s/*.yaml; do envsubst < "$f" | kubectl apply -f -; done
+          for d in orders inventory payments; do kubectl -n fernleaf rollout status deployment/$d --timeout=300s; done

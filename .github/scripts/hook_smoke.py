@@ -142,7 +142,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
     problems: list[str] = []
     with tempfile.TemporaryDirectory() as data, tempfile.TemporaryDirectory() as project:
-        env.update({"CLAUDE_PLUGIN_ROOT": str(PLUGIN), "CLAUDE_PLUGIN_DATA": data})
+        env.update({"CLAUDE_PLUGIN_ROOT": str(PLUGIN), "PRAGMATIC_ARCH_HOME": data})
         env.update({"CLAUDE_PROJECT_DIR": project})
         for event, payload in payloads(project).items():
             code, out, elapsed = run_hook(event, payload, env)

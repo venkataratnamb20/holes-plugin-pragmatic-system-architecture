@@ -62,6 +62,7 @@ The category vocabulary is closed; renaming or removing one is a breaking change
 
 | Step | Categories |
 |---|---|
+| 2 Domain discovery | `domain-discovery`: Event Storming boards (`ES-`, except the two aggregate rules, which are `anemic-domain-model`), domain stories (`DS-`) and the context-map rules that judge content, such as classification, strategic predictions or team ownership (`CTX-`); malformed or inconsistent context maps stay `config` |
 | 2, 4, 7 Structure and deployment | `boundary-violation`, `cyclic-dependency`, `undeclared-dependency`, `shared-database`, `distributed-monolith`, `sync-call-chain`, `missing-outbox`, `missing-dlq`, `missing-idempotency`, `over-engineering`, `anemic-domain-model`, `god-module` |
 | 5 Release | `no-ci`, `breaking-migration`, `long-lived-branch`, `release-cadence`, `stale-feature-flag`, `release-strategy` |
 | 6 Testing | `missing-tests`, `inverted-test-pyramid`, `test-shape-mismatch`, `fake-infrastructure-in-tests`, `flaky-test-marker` |

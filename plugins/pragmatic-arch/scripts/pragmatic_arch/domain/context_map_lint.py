@@ -191,7 +191,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-CORE-BOUGHT",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A core subdomain is bought or outsourced.",
@@ -200,7 +200,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-CHART-MISMATCH",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "The classification disagrees with the Core Domain Chart position.",
@@ -210,7 +210,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-PREDICTED-MOVE",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "A subdomain is predicted to change classification.",
@@ -218,7 +218,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-NO-PREDICTION",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "Classified subdomains have no predicted chart position.",
@@ -227,7 +227,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-UNCLASSIFIED",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "Subdomains have no strategic classification.",
@@ -235,7 +235,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-MERGE-RATIONALE",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A context implements several subdomains without saying why.",
@@ -244,7 +244,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-MULTI-TEAM",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A context is owned by more than one team.",
@@ -253,7 +253,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-NO-PURPOSE",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "A context has no canvas purpose.",
@@ -262,7 +262,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-ISOLATED-CONTEXT",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "A context has no relationship on the map.",
@@ -271,7 +271,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-UNMAPPED-SUBDOMAIN",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "A subdomain has no bounded context.",
@@ -279,7 +279,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-EMPTY",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "The map declares no bounded contexts.",
@@ -288,7 +288,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-NO-CRITICAL-PROCESS",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "No process is marked critical.",
@@ -325,7 +325,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "CTX-OHS-CANDIDATE",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "An upstream serves several downstreams without an open host service.",

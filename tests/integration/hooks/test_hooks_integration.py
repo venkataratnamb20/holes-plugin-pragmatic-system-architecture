@@ -101,7 +101,7 @@ def _main(argv: list[str], payload: dict, monkeypatch: pytest.MonkeyPatch) -> st
 def test_cli_main_runs_hooks_end_to_end_with_real_config_and_state(
     make_repo: MakeRepo, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("PRAGMATIC_ARCH_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("PRAGMATIC_ARCH_NOW", "2026-01-15T12:00:00Z")
     root = make_repo({".pragmatic-arch.json": json.dumps({"hooks": {"reminders": True}})})
     base = {"session_id": "cli-1", "cwd": str(root)}
@@ -119,7 +119,7 @@ def test_cli_main_runs_hooks_end_to_end_with_real_config_and_state(
         monkeypatch,
     )
     assert "event sourcing / CQRS" in nudge
-    environ = {"CLAUDE_PLUGIN_DATA": str(tmp_path / "data")}
+    environ = {"PRAGMATIC_ARCH_HOME": str(tmp_path / "data")}
     state.record(environ, "cli-1", [(state.CHANGE, "boundary:src/a.py")], 1_768_478_400.0)
     reminder = _main(
         ["--format", "json", "hook", "stop"],

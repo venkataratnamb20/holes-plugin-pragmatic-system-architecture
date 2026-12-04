@@ -26,6 +26,8 @@ CATEGORY = {
     "DOM-ANEMIC": "anemic-domain-model",
     "DOM-MULTI-AGGREGATE-TX": "anemic-domain-model",
     "TST-NONE": "missing-tests",
+    "TST-INVERTED": "inverted-test-pyramid",
+    "HIS-CADENCE": "release-cadence",
     "REL-NO-CI": "no-ci",
     "HOL-NO-ADR": "no-adr",
 }

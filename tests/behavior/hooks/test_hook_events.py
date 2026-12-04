@@ -219,7 +219,7 @@ def test_given_infra_was_added_without_an_adr_when_claude_stops_then_one_reminde
 def test_given_an_adr_was_written_when_claude_stops_then_no_reminder(
     project: Path, run_event, data_dir: Path
 ) -> None:
-    environ = {"CLAUDE_PLUGIN_DATA": str(data_dir)}
+    environ = {"PRAGMATIC_ARCH_HOME": str(data_dir)}
     state.record(environ, "sess-1", [(state.CHANGE, "infra:redis")], 1.0)
     adr = project / "architecture-decision-log/0003-adopt-redis.md"
     adr.write_text("# 3. Adopt Redis\n")
@@ -232,7 +232,7 @@ def test_given_an_adr_was_written_when_claude_stops_then_no_reminder(
 def test_given_a_stop_hook_already_active_when_claude_stops_then_nothing_happens(
     project: Path, run_event, data_dir: Path
 ) -> None:
-    state.record({"CLAUDE_PLUGIN_DATA": str(data_dir)}, "sess-1", [(state.CHANGE, "x")], 1.0)
+    state.record({"PRAGMATIC_ARCH_HOME": str(data_dir)}, "sess-1", [(state.CHANGE, "x")], 1.0)
     assert run_event("stop", {**_base("Stop", project), "stop_hook_active": True})[1] == ""
 
 

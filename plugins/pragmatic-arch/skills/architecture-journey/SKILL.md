@@ -1,6 +1,6 @@
 ---
 name: architecture-journey
-description: "Use when starting the architecture of a new system, asking where to begin or what step comes next, or checking how complete the architecture docs are. Maps the 8-step pragmatic method (drivers, domain, environment, deployment, release, testing, evolution, security) to its artifacts; runs `pa journey`."
+description: "Use when starting the architecture of a new system, asking where to begin or what step comes next, or checking how complete the architecture docs are. Maps the 8-step method (drivers, domain, environment, deployment, release, testing, evolution, security) to artifacts; `pa journey`."
 user-invocable: false
 ---
 

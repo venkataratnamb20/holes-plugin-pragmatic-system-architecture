@@ -1,0 +1,164 @@
+# OSS smoke-eval answer key for full-stack-fastapi-template (not vendored: clone https://github.com/fastapi/full-stack-fastapi-template at the pinned sha).
+# Split from testbed/oss/EXPECTATIONS.yaml; `oss_category` is the original coarse family,
+# `category` the real categories it maps to (evals/category_map.yaml). kind: defect items are
+# scored for recall (report only); positive/context items are informational; fp-check items
+# became true_negatives. Paths are relative to the repository root.
+schema_version: 2
+project: full-stack-fastapi-template
+migrated_from: testbed/oss/EXPECTATIONS.yaml (schema_version 1)
+kind: oss
+world: open
+url: https://github.com/fastapi/full-stack-fastapi-template
+sha: c2a128a5298df9f0a86732a056139196b57d8942
+clone_depth: 200
+line_tolerance: 3
+expected_style: single-deployable layered monolith (FastAPI backend serving React SPA)
+expected_stage:
+  stage: 1
+  label: simplicity
+  raw: simplicity
+findings:
+- id: FT-01
+  kind: defect
+  oss_category: release-ci
+  category:
+  - release-strategy
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: .github/workflows/deploy.yml
+  line: null
+  description: Deploys to FastAPI Cloud on every push to master with no dependency on test workflows;
+    runs Alembic migrations (scripts/prestart.sh) against the production DATABASE_URL from the CI runner
+    before deploying; no staging, approval or rollback.
+- id: FT-02
+  kind: defect
+  oss_category: security
+  category:
+  - exposed-secret
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: .env
+  line: null
+  description: Committed .env with SECRET_KEY/FIRST_SUPERUSER_PASSWORD/POSTGRES_PASSWORD=changethis and
+    FASTAPI_ENV=development; backend/app/core/config.py only warns (does not fail) on default secrets
+    in development mode.
+- id: FT-03
+  kind: defect
+  oss_category: security
+  category:
+  - unnecessary-public-endpoint
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: backend/app/api/routes/private.py
+  line: null
+  description: Unauthenticated POST /private/users/ user-creation endpoint included when FASTAPI_ENV=='development'
+    (backend/app/api/main.py); enabled by compose.override.yml and backend/scripts/test.sh and used by
+    Playwright helpers (frontend/tests/utils/privateApi.ts) - test backdoor in production code.
+- id: FT-04
+  kind: defect
+  oss_category: security
+  category:
+  - dos-exposure
+  - security-other
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: backend/app/core/config.py
+  line: null
+  alt_paths:
+  - backend/app/api/routes/login.py
+  description: HS256 JWT with 8-day access-token lifetime, no refresh/revocation; token kept in localStorage
+    (frontend/src/main.tsx, frontend/src/hooks/useAuth.ts); no rate limiting on /login/access-token (backend/app/api/routes/login.py).
+- id: FT-05
+  kind: defect
+  oss_category: security
+  category:
+  - unnecessary-public-endpoint
+  - infra-misconfiguration
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: compose.deploy.yml
+  line: null
+  alt_paths:
+  - compose.yml
+  description: Adminer DB admin UI publicly routed at adminer.${DOMAIN} in the production compose; Traefik
+    mounts /var/run/docker.sock (compose.yml).
+- id: FT-06
+  kind: defect
+  oss_category: modularity
+  category:
+  - boundary-violation
+  - tech-debt
+  - god-module
+  expected_detector: MOD-*
+  confidence: medium
+  severity: medium
+  file: backend/app/api/routes/items.py
+  line: null
+  alt_paths:
+  - backend/app
+  description: Technical layering without domain modules; data access inconsistent - users go through
+    crud.py, items routes query the session directly; models.py couples DB tables and API schemas (SQLModel).
+- id: FT-07
+  kind: context
+  oss_category: deployment
+  category: []
+  expected_detector: none
+  confidence: high
+  severity: high
+  file: backend/Dockerfile
+  line: null
+  description: 'Single deployable: frontend built in a Docker stage and served by FastAPI (app.frontend
+    in backend/app/main.py); one Postgres; deploy targets are FastAPI Cloud or single-host Docker Compose
+    on a self-hosted runner (.github/workflows/deploy-docker-compose.yml).'
+- id: FT-08
+  kind: defect
+  oss_category: testing
+  category:
+  - inverted-test-pyramid
+  - test-shape-mismatch
+  expected_detector: TST-*
+  confidence: high
+  severity: high
+  file: backend/tests/conftest.py
+  line: null
+  description: All 58 backend tests hit a real Postgres through TestClient (no isolated unit tests); session
+    fixture deletes all User/Item rows from the .env database; 61 Playwright E2E tests, no frontend unit
+    tests; coverage gate --fail-under=90 (.github/workflows/test-backend.yml). Integration/E2E-heavy shape.
+- id: FT-09
+  kind: positive
+  oss_category: release-ci
+  category: []
+  expected_detector: none
+  confidence: medium
+  severity: medium
+  file: .github/workflows/zizmor.yml
+  line: null
+  description: 'Positive: workflow security scanning (zizmor), actions.lock, persist-credentials: false,
+    guard-dependencies.yml restricting dependency changes.'
+- id: FT-10
+  kind: defect
+  oss_category: adr
+  category:
+  - no-adr
+  expected_detector: HOL-NO-ADR
+  confidence: high
+  severity: high
+  file: null
+  line: null
+  evidence_path: README.md
+  description: No ADRs; decisions only implicit in docs (development.md, deployment.md).
+true_negatives:
+- id: FT-11
+  category:
+  - distributed-monolith
+  - over-engineering
+  file: null
+  line: null
+  oss_category: evolution-stage
+  why_correct: 'Simplicity stage: one service, two entities (User, Item), single DB - appropriate; reviewer
+    should not recommend microservices.'

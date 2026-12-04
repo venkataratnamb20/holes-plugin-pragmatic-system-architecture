@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import doctest
 import itertools
 from collections.abc import Mapping
 from dataclasses import replace
@@ -317,6 +318,81 @@ def test_building_blocks_without_modules_are_quiet() -> None:
     assert rules(run({"common/x.ts": "export class Order {}\n"})) == []
 
 
+SHARED_PACKAGE = {
+    "services/orders/src/routes.ts": 'import { Order } from "../../../common/models/src/order";\n',
+    "services/payments/src/gateway.ts": (
+        'import { PaymentStatus } from "../../../common/models/src/payment";\n'
+    ),
+    "services/shipping/src/x.ts": "export const x = 1;\n",
+    "common/models/package.json": '{\n  "name": "@shop/models",\n  "version": "3.14.0"\n}\n',
+    "common/models/src/order.ts": "export interface Order {\n}\n",
+    "common/models/src/payment.ts": "export type PaymentStatus = 'X';\n",
+}
+
+
+def deployment(*names: str) -> dict[str, AnalyzerResult]:
+    deployables = [{"name": n, "kind": "k8s-deployment", "path": f"k8s/{n}.yaml"} for n in names]
+    metrics = {"deployable_count": len(names), "deployables": deployables}
+    return {"deployment": AnalyzerResult("deployment", (), metrics)}
+
+
+def building_block_paths(result: AnalyzerResult) -> list[str]:
+    return [p for rule, p, _ in rules(result) if rule == "MOD-DOMAIN-IN-BUILDING-BLOCKS"]
+
+
+def test_versioned_package_shared_by_two_deployables_is_left_to_deployment() -> None:
+    # Book Step 7 stage 3: a versioned building-blocks package referenced by separate
+    # deployment units; the deployment analyzer reports its domain types as coupling.
+    shared = run(SHARED_PACKAGE, results=deployment("orders-service", "Payments.API", "shipping"))
+    assert building_block_paths(shared) == []
+
+
+def test_in_process_building_blocks_keep_the_domain_rule() -> None:
+    expected = ["common/models/src/order.ts", "common/models/src/payment.ts"]
+    assert building_block_paths(run(SHARED_PACKAGE)) == expected
+    one_unit = run(SHARED_PACKAGE, results=deployment("shop"))
+    assert building_block_paths(one_unit) == expected
+    unversioned = {**SHARED_PACKAGE, "common/models/package.json": '{"name": "@shop/models"}\n'}
+    two_units = deployment("orders", "payments")
+    assert building_block_paths(run(unversioned, results=two_units)) == expected
+    one_user = {**SHARED_PACKAGE, "services/payments/src/gateway.ts": "export const y = 2;\n"}
+    assert building_block_paths(run(one_user, results=two_units)) == expected
+    odd = {"deployment": AnalyzerResult("deployment", (), {"deployables": ["orders", {"x": 1}]})}
+    assert building_block_paths(run(SHARED_PACKAGE, results=odd)) == expected
+
+
+def test_modules_analyzer_reads_deployment_results() -> None:
+    assert mod.ANALYZER.requires == ("deployment",)
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "versioned"),
+    [
+        ("lib/package.json", '{"version": "1.2.0"}', True),
+        ("lib/package.json", '{"name": "lib"}', False),
+        ("lib/pyproject.toml", '[project]\nname = "lib"\nversion = "0.3.0"\n', True),
+        ("lib/pyproject.toml", '[project]\nname = "lib"\ndynamic = ["version"]\n', False),
+        ("lib/setup.cfg", "[metadata]\nversion = 1.0\n", True),
+        ("lib/setup.py", 'setup(name="lib", version="1.0")\n', True),
+        ("lib/Cargo.toml", '[package]\nversion = "0.1.0"\n', True),
+        ("lib/pom.xml", "<project><version>2.0</version></project>", True),
+        ("lib/go.mod", "module example.com/lib\n", True),
+        ("lib/Shared.Kernel.csproj", "<Project><Version>1.0.0</Version></Project>", True),
+        ("lib/Kernel.csproj", "<Project><PackageVersion>1.0</PackageVersion></Project>", True),
+        ("lib/Shared.Kernel.csproj", '<Project Sdk="Microsoft.NET.Sdk"></Project>', False),
+        ("lib/README.md", "version = 1", False),
+    ],
+)
+def test_versioned_manifest(path: str, text: str, versioned: bool) -> None:
+    assert mod.versioned_manifest(path, text) is versioned
+
+
+def test_unit_keys_ignore_generic_suffixes_and_plurals() -> None:
+    assert mod.unit_key("Payments.API") == mod.unit_key("payment-service") == "payment"
+    assert mod.unit_key("services/orders") == "order"
+    assert mod.unit_key("api") == ""
+
+
 def test_noun_helpers() -> None:
     assert mod.noun_phrases(["Payments", "a/Categories", "ui", "Boxes", "Glass"]) == {
         ("payment",): "Payments",
@@ -430,3 +506,7 @@ def test_static_facts_are_honoured() -> None:
     result = mod.ANALYZER(snap, Config(), Context(now=NOW, facts=facts))
     assert result.metrics["module_count"] == 2
     assert result.findings == ()
+
+
+def test_docstring_examples() -> None:
+    assert doctest.testmod(mod).failed == 0

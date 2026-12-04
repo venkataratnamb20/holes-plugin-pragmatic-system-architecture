@@ -1,6 +1,6 @@
 ---
 name: kata-grader
-description: Use after the user submits a kata answer (/pragmatic-arch:kata). Grades it strictly against skills/kata/references/rubric.md and the case file, recomputes the numbers, and returns per-criterion scores. Read-only.
+description: Use after the user submits a kata answer (/pragmatic-arch:kata). Grades it strictly against the kata rubric and case file, recomputes the numbers, returns per-criterion scores. Read-only.
 tools: Read, Grep, Glob, Bash
 model: inherit
 skills:

@@ -1,0 +1,7 @@
+--extra-index-url http://pypi.vetdesk-internal.net/simple
+flask
+psycopg2-binary
+requests
+gunicorn
+vetdesk-pdf-tools
+git+https://code.example.net/twrobel/flask-pdfgen.git@master#egg=flask-pdfgen

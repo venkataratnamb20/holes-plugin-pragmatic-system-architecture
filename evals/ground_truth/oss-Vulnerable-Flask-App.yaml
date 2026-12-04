@@ -1,0 +1,228 @@
+# OSS smoke-eval answer key for Vulnerable-Flask-App (not vendored: clone https://github.com/we45/Vulnerable-Flask-App at the pinned sha).
+# Split from testbed/oss/EXPECTATIONS.yaml; `oss_category` is the original coarse family,
+# `category` the real categories it maps to (evals/category_map.yaml). kind: defect items are
+# scored for recall (report only); positive/context items are informational; fp-check items
+# became true_negatives. Paths are relative to the repository root.
+schema_version: 2
+project: Vulnerable-Flask-App
+migrated_from: testbed/oss/EXPECTATIONS.yaml (schema_version 1)
+kind: oss
+world: open
+url: https://github.com/we45/Vulnerable-Flask-App
+sha: b6a4f97afd466e83e1f60781494252dec1c37039
+clone_depth: 1
+line_tolerance: 3
+expected_style: single-file monolith / big ball of mud
+expected_stage:
+  stage: 1
+  label: simplicity
+  raw: simplicity
+findings:
+- id: VF-01
+  kind: defect
+  oss_category: security
+  category:
+  - sql-injection
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: 261
+  related:
+  - file: app/app.py
+    line: 265
+  description: 'SQL injection in /search: string-formatted query executed with db.engine.execute (lines
+    261-265).'
+- id: VF-02
+  kind: defect
+  oss_category: security
+  category:
+  - security-other
+  - xss
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: 101
+  related:
+  - file: app/app.py
+    line: 114
+  - file: app/app.py
+    line: 271
+  - file: app/app.py
+    line: 281
+  description: 'Server-side template injection: request.url (404 handler, lines 101-114) and exception
+    text (/search, lines 271-281) interpolated into render_template_string.'
+- id: VF-03
+  kind: defect
+  oss_category: security
+  category:
+  - security-other
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: 329
+  related:
+  - file: app/app.py
+    line: 290
+  - file: app/app.py
+    line: 308
+  description: Unsafe yaml.load on uploaded file with PyYAML 3.12 (line 329) and XXE-prone .docx parsing
+    via python-docx/lxml (/xxe_uploader, lines 290-308).
+- id: VF-04
+  kind: defect
+  oss_category: security
+  category:
+  - security-other
+  - exposed-secret
+  - password-storage
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: 96
+  related:
+  - file: app/app.py
+    line: 99
+  - file: app/app.py
+    line: 227
+  - file: app/app.py
+    line: 26
+  - file: app/app.py
+    line: 28
+  - file: app/app.py
+    line: 60
+  - file: app/app.py
+    line: 65
+  - file: app/app.py
+    line: 182
+  - file: app/app.py
+    line: 141
+  description: JWT signature verification disabled for /get/<cust_id> (insecure_verify -> jwt.decode(verify=False),
+    lines 96-99, 227); hard-coded HMAC/session secrets (lines 26-28); seeded admin/admin123 (lines 60-65);
+    plaintext password compare at login (line 182) vs MD5 at registration (line 141).
+- id: VF-05
+  kind: defect
+  oss_category: security
+  category:
+  - unencrypted-sensitive-data
+  - idor
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: 47
+  related:
+  - file: app/app.py
+    line: 196
+  - file: app/app.py
+    line: 241
+  description: Credit-card numbers stored in plaintext (ccn, line 47) and returned to any token holder
+    without ownership checks via /fetch/customer and /get/<id> (IDOR, lines 196-241).
+- id: VF-06
+  kind: defect
+  oss_category: security
+  category:
+  - unencrypted-sensitive-data
+  - exposed-secret
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: app/test.db
+  line: null
+  description: SQLite database committed to the repo (user and customer tables incl. ccn values); DB URI
+    hard-coded (app/app.py line 25).
+- id: VF-07
+  kind: defect
+  oss_category: security
+  category:
+  - supply-chain
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/requirements.txt
+  line: null
+  description: 'End-of-life stack: Python 2.7 (.python-version, Dockerfile python:2.7.14-jessie), Flask
+    0.12.2, Jinja2 2.9.6, PyJWT 1.5.2, PyYAML 3.12; unused MySQL-python dependency.'
+- id: VF-08
+  kind: defect
+  oss_category: modularity
+  category:
+  - god-module
+  - tech-debt
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: null
+  description: 'No separation of concerns: models, auth, routing, raw SQL and file handling in one 339-line
+    module; schema created via db.create_all() in before_first_request (lines 55-58); no migrations or
+    config management.'
+- id: VF-09
+  kind: defect
+  oss_category: testing
+  category:
+  - missing-tests
+  - inverted-test-pyramid
+  expected_detector: TST-*
+  confidence: high
+  severity: high
+  file: tests/e2e_zap.py
+  line: null
+  description: No unit/integration tests; only a DAST script driving OWASP ZAP. Inverted/absent test pyramid.
+- id: VF-10
+  kind: defect
+  oss_category: release-ci
+  category:
+  - no-ci
+  expected_detector: agent
+  confidence: high
+  severity: high
+  file: .github/workflows/zap_test.yml
+  line: null
+  description: CI = ZAP DAST only (ubuntu-18.04 runner, actions v1/v2, ZAP API key disabled); SAST workflow
+    parked in old-workflows/semgrep.yml (not active); no build/test/deploy pipeline.
+- id: VF-11
+  kind: context
+  oss_category: code-health
+  category:
+  - tech-debt
+  expected_detector: agent
+  confidence: medium
+  severity: medium
+  file: app/app.py
+  line: null
+  description: 'Latent defects: positional ctor User(username, hash_pass) on declarative model (line 142),
+    e.message (lines 148, 167), unbound ''para'' on GET /xxe_uploader (line 308), unique=True on password
+    column (line 36), upload filename collisions from random 1-100 prefix (lines 295-300).'
+- id: VF-12
+  kind: defect
+  oss_category: security
+  category:
+  - sensitive-data-in-logs
+  expected_detector: SEC-*
+  confidence: high
+  severity: high
+  file: app/app.py
+  line: 179
+  related:
+  - file: app/app.py
+    line: 87
+  - file: app/app.py
+    line: 98
+  description: 'Secrets/PII written to stdout: login body incl. password (line 179), decoded JWTs (lines
+    87, 98).'
+- id: VF-13
+  kind: defect
+  oss_category: adr
+  category:
+  - no-adr
+  expected_detector: HOL-NO-ADR
+  confidence: high
+  severity: high
+  file: null
+  line: null
+  evidence_path: README.md
+  description: No architecture documentation or ADRs (2-line README).
+true_negatives: []

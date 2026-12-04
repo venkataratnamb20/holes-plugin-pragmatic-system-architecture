@@ -1,6 +1,6 @@
 ---
 name: modular-monolith
-description: "Use when defining module boundaries, public module APIs, schema-per-module or allowed dependencies inside one deployable, fixing cross-module imports or cycles, or enforcing them (import-linter, dependency-cruiser/Nx, ArchUnit/Spring Modulith, NetArchTest). Edits the modules block of .pragmatic-arch.json."
+description: "Use when defining module boundaries, public module APIs, schema-per-module or allowed dependencies inside one deployable, fixing cross-module imports or cycles, or enforcing them (import-linter, dependency-cruiser, ArchUnit, Spring Modulith, NetArchTest). Edits modules in .pragmatic-arch.json."
 user-invocable: false
 ---
 

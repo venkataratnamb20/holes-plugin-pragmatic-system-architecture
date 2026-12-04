@@ -136,7 +136,7 @@ _DESIGN_STEP = 7
 RULES: tuple[Rule, ...] = (
     Rule(
         "ES-EMPTY",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "No sticky notes were found on the board.",
@@ -145,7 +145,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-NOT-PAST-TENSE",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "An event is not phrased as a past-tense business fact.",
@@ -154,7 +154,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-TECHNICAL-EVENT",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "An event describes a UI or integration detail, not a business fact.",
@@ -163,7 +163,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-NEAR-DUPLICATE",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "Two events look like duplicates.",
@@ -172,7 +172,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-NO-LANES",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "Events are ordered but not grouped into swim lanes.",
@@ -181,7 +181,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-EVENT-OUTSIDE-LANE",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "An event is not in any swim lane.",
@@ -190,7 +190,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-UNNAMED-LANE",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A swim lane has no name.",
@@ -198,7 +198,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-UNATTACHED-NOTE",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "A hot spot, comment or external system is not attached to a note.",
@@ -206,7 +206,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-OPEN-HOT-SPOTS",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "The board has open hot spots.",
@@ -215,7 +215,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-PIVOTAL-CANDIDATE",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "An event looks hard to reverse but is not marked pivotal.",
@@ -224,7 +224,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-COMMAND-NO-ACTOR",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A command has no actor and is not triggered by a policy.",
@@ -233,7 +233,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-COMMAND-NO-EVENT",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "A command is not followed by the event it causes.",
@@ -242,7 +242,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-POLICY-NOT-AFTER-EVENT",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A policy does not follow an event.",
@@ -250,7 +250,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-COMMAND-ECHO",
-        "config",
+        "domain-discovery",
         Severity.LOW,
         _STEP,
         "A command only repeats the words of its event.",
@@ -259,7 +259,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-LEVEL-MISMATCH",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "The board mixes notes from a deeper Event Storming level.",
@@ -286,7 +286,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-COVERAGE-GAP",
-        "config",
+        "domain-discovery",
         Severity.MEDIUM,
         _STEP,
         "A kickoff process has no matching swim lane.",
@@ -295,7 +295,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "ES-COVERAGE-UNKNOWN",
-        "config",
+        "domain-discovery",
         Severity.INFO,
         _STEP,
         "Discovery coverage could not be checked: no kickoff process list.",
