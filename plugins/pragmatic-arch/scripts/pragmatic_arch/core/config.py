@@ -1,0 +1,562 @@
+"""Load and validate ``.pragmatic-arch.json`` (every key optional; SPEC section 3).
+
+:func:`parse_config` is a pure validator turning decoded JSON into an immutable
+:class:`Config`; :func:`load_config` is the thin I/O edge. Invalid input raises
+:class:`ConfigError` naming the offending key (and file); unknown keys are tolerated for
+forward compatibility but reported in :attr:`Config.warnings` so typos do not vanish.
+
+Examples:
+    >>> cfg = parse_config({"thresholds": {"hotspot_top_n": 5}})
+    >>> cfg.thresholds["hotspot_top_n"], cfg.thresholds["stale_flag_days"]
+    (5, 90)
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+
+CONFIG_FILENAME = ".pragmatic-arch.json"
+"""Project configuration file name, at the repository root."""
+
+DEFAULT_DOCS_DIR = "docs/architecture"
+DEFAULT_ADR_DIR = "architecture-decision-log"
+ADR_DIR_CANDIDATES: tuple[str, ...] = (
+    DEFAULT_ADR_DIR,
+    "docs/adr",
+    "docs/decisions",
+    "doc/adr",
+    "adr",
+)
+"""Decision-log locations probed (in order) when ``adr_dir`` is not configured."""
+
+SECURITY_BLOCK_MODES: tuple[str, ...] = ("off", "secrets", "high")
+BOUNDARY_MODES: tuple[str, ...] = ("off", "warn", "block")
+
+DEFAULT_THRESHOLDS: Mapping[str, float] = MappingProxyType(
+    {
+        # history
+        "branch_max_age_days": 2,
+        "hotspot_top_n": 10,
+        "silo_share": 0.8,
+        "silo_min_commits": 20,
+        "cochange_share": 0.3,
+        # release
+        "stale_flag_days": 90,
+        # modules
+        "god_module_share": 0.4,
+        # deployment
+        "sync_chain_depth": 3,
+        "deployables_per_dev": 1.0,
+        # domain_model
+        "max_conditionals": 8,
+        # review pipeline: analyzers slower than this are reported
+        "analyzer_budget_s": 20.0,
+    }
+)
+"""Analyzer thresholds; analyzers read ``cfg.thresholds.get(key, default)``."""
+
+_TOP_KEYS = frozenset(
+    {"docs_dir", "adr_dir", "modules", "ignore_paths", "disabled_rules", "thresholds", "hooks"}
+)
+_MODULE_KEYS = frozenset({"name", "paths", "public", "allowed_deps"})
+_IGNORED_KEYS = frozenset({"$schema"})
+
+
+class ConfigError(ValueError):
+    """Invalid configuration, carrying the file path (when known) and the reason.
+
+    Attributes:
+        reason: What is wrong, including the offending key.
+        path: Configuration file path, or ``None`` for in-memory data.
+    """
+
+    def __init__(self, reason: str, path: str | None = None) -> None:
+        """Build the error.
+
+        Args:
+            reason: What is wrong, including the offending key.
+            path: Configuration file path, if any.
+        """
+        super().__init__(f"{path}: {reason}" if path else reason)
+        self.reason = reason
+        self.path = path
+
+
+@dataclass(frozen=True)
+class ModuleSpec:
+    """A declared module (bounded context) of a modular monolith.
+
+    Attributes:
+        name: Module name.
+        paths: Globs selecting the module's files.
+        public: Globs (relative to the module root) of its public API.
+        allowed_deps: Modules it may depend on; ``None`` means not declared.
+    """
+
+    name: str
+    paths: tuple[str, ...]
+    public: tuple[str, ...] = ()
+    allowed_deps: frozenset[str] | None = None
+
+
+@dataclass(frozen=True)
+class HookSettings:
+    """Hook behaviour switches.
+
+    Attributes:
+        enabled: Master switch for all hooks.
+        security_block: ``off``, ``secrets`` (deny only secret material) or ``high``.
+        boundary: ``off``, ``warn`` or ``block`` for module-boundary violations.
+        reminders: Stop-hook ADR reminders.
+        prompt_nudges: UserPromptSubmit pragmatism nudges.
+    """
+
+    enabled: bool = True
+    security_block: str = "secrets"
+    boundary: str = "warn"
+    reminders: bool = True
+    prompt_nudges: bool = True
+
+
+def _default_thresholds() -> Mapping[str, float]:
+    """Return the default thresholds mapping (dataclass default factory).
+
+    Returns:
+        :data:`DEFAULT_THRESHOLDS`.
+    """
+    return DEFAULT_THRESHOLDS
+
+
+@dataclass(frozen=True)
+class Config:
+    """Validated project configuration; every field has the documented default.
+
+    Attributes:
+        docs_dir: Architecture artifacts directory.
+        adr_dir: Configured decision-log directory, or ``None`` to auto-detect
+            (see :func:`resolve_adr_dir`).
+        modules: Declared modules.
+        ignore_paths: Globs excluded from analysis and findings.
+        disabled_rules: Rule ids (``fnmatch`` patterns allowed) never reported.
+        thresholds: Defaults overlaid with configured thresholds (read-only).
+        hooks: Hook settings.
+        warnings: Non-fatal problems such as unknown keys.
+    """
+
+    docs_dir: str = DEFAULT_DOCS_DIR
+    adr_dir: str | None = None
+    modules: tuple[ModuleSpec, ...] = ()
+    ignore_paths: tuple[str, ...] = ()
+    disabled_rules: frozenset[str] = frozenset()
+    thresholds: Mapping[str, float] = field(default_factory=_default_thresholds)
+    hooks: HookSettings = field(default_factory=HookSettings)
+    warnings: tuple[str, ...] = ()
+
+    def module(self, name: str) -> ModuleSpec | None:
+        """Look up a declared module by name.
+
+        Args:
+            name: Module name.
+
+        Returns:
+            The module spec, or ``None``.
+        """
+        return next((m for m in self.modules if m.name == name), None)
+
+
+def default_config() -> Config:
+    """Return the configuration used when no file exists.
+
+    Returns:
+        A :class:`Config` with every default.
+    """
+    return Config()
+
+
+def _clean_path(text: str) -> str:
+    """Normalise a configured path or glob to POSIX form without ``./`` or trailing ``/``.
+
+    Args:
+        text: Path as written by the user.
+
+    Returns:
+        Normalised text.
+    """
+    cleaned = text.replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned.rstrip("/") or cleaned
+
+
+def _string(value: object, key: str) -> str:
+    """Validate a non-empty string.
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+
+    Returns:
+        The string.
+
+    Raises:
+        ConfigError: When the value is not a non-empty string.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"{key}: expected a non-empty string")
+    return value
+
+
+def _strings(value: object, key: str, *, non_empty: bool = False) -> tuple[str, ...]:
+    """Validate a list of non-empty strings.
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+        non_empty: Require at least one element.
+
+    Returns:
+        The strings as a tuple.
+
+    Raises:
+        ConfigError: When the value is not a (non-empty) list of non-empty strings.
+    """
+    if not isinstance(value, list) or (non_empty and not value):
+        raise ConfigError(f"{key}: expected a {'non-empty ' if non_empty else ''}list of strings")
+    return tuple(_string(item, f"{key}[{i}]") for i, item in enumerate(value))
+
+
+def _object(value: object, key: str) -> Mapping[str, object]:
+    """Validate a JSON object.
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+
+    Returns:
+        The mapping.
+
+    Raises:
+        ConfigError: When the value is not an object.
+    """
+    if not isinstance(value, dict):
+        raise ConfigError(f"{key}: expected an object")
+    return value
+
+
+def _flag(value: object, key: str) -> bool:
+    """Validate a boolean.
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+
+    Returns:
+        The boolean.
+
+    Raises:
+        ConfigError: When the value is not ``true``/``false``.
+    """
+    if not isinstance(value, bool):
+        raise ConfigError(f"{key}: expected true or false")
+    return value
+
+
+def _choice(value: object, key: str, choices: tuple[str, ...]) -> str:
+    """Validate an enumerated string.
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+        choices: Allowed values.
+
+    Returns:
+        The chosen value.
+
+    Raises:
+        ConfigError: When the value is not one of ``choices``.
+    """
+    if value not in choices:
+        raise ConfigError(f"{key}: expected one of {', '.join(choices)}")
+    return str(value)
+
+
+def _number(value: object, key: str) -> float:
+    """Validate a finite, non-negative number (booleans rejected).
+
+    Args:
+        value: Raw JSON value.
+        key: Key path used in error messages.
+
+    Returns:
+        The number, keeping ints as ints.
+
+    Raises:
+        ConfigError: When the value is not a finite non-negative number.
+    """
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ConfigError(f"{key}: expected a non-negative number")
+    return value
+
+
+def _unknown(data: Mapping[str, object], known: frozenset[str], prefix: str) -> list[str]:
+    """List warnings for keys outside the known schema.
+
+    Args:
+        data: Object being validated.
+        known: Allowed keys.
+        prefix: Key-path prefix (empty at top level).
+
+    Returns:
+        One warning per unknown key, in input order.
+    """
+    return [
+        f"unknown key '{prefix}{k}' ignored"
+        for k in data
+        if k not in known and k not in _IGNORED_KEYS
+    ]
+
+
+def _module(value: object, key: str) -> ModuleSpec:
+    """Validate one module declaration.
+
+    Args:
+        value: Raw JSON value.
+        key: Key path such as ``modules[0]``.
+
+    Returns:
+        The module spec.
+
+    Raises:
+        ConfigError: On any invalid field, including unknown keys.
+    """
+    data = _object(value, key)
+    extra = sorted(set(data) - _MODULE_KEYS)
+    if extra:
+        raise ConfigError(f"{key}.{extra[0]}: unknown module key")
+    raw_deps = data.get("allowed_deps")
+    return ModuleSpec(
+        name=_string(data.get("name"), f"{key}.name"),
+        paths=tuple(
+            _clean_path(p) for p in _strings(data.get("paths"), f"{key}.paths", non_empty=True)
+        ),
+        public=tuple(_clean_path(p) for p in _strings(data.get("public", []), f"{key}.public")),
+        allowed_deps=None
+        if raw_deps is None
+        else frozenset(_strings(raw_deps, f"{key}.allowed_deps")),
+    )
+
+
+def _modules(value: object) -> tuple[ModuleSpec, ...]:
+    """Validate the module list, rejecting duplicate names.
+
+    Args:
+        value: Raw JSON value.
+
+    Returns:
+        Module specs in declaration order.
+
+    Raises:
+        ConfigError: When the list or any module is invalid.
+    """
+    if not isinstance(value, list):
+        raise ConfigError("modules: expected a list of objects")
+    specs: list[ModuleSpec] = []
+    for i, item in enumerate(value):
+        spec = _module(item, f"modules[{i}]")
+        if any(s.name == spec.name for s in specs):
+            raise ConfigError(f"modules[{i}].name: duplicate module '{spec.name}'")
+        specs.append(spec)
+    return tuple(specs)
+
+
+def _thresholds(value: object) -> Mapping[str, float]:
+    """Overlay configured thresholds on the defaults.
+
+    Args:
+        value: Raw JSON value.
+
+    Returns:
+        Read-only merged mapping.
+
+    Raises:
+        ConfigError: When a threshold is not a non-negative number.
+    """
+    data = _object(value, "thresholds")
+    merged = dict(DEFAULT_THRESHOLDS)
+    merged.update({k: _number(v, f"thresholds.{k}") for k, v in data.items()})
+    return MappingProxyType(merged)
+
+
+def _hooks(value: object) -> tuple[HookSettings, list[str]]:
+    """Validate hook settings.
+
+    Args:
+        value: Raw JSON value.
+
+    Returns:
+        The settings plus unknown-key warnings.
+
+    Raises:
+        ConfigError: On invalid values.
+    """
+    data = _object(value, "hooks")
+    defaults = HookSettings()
+    settings = HookSettings(
+        enabled=_flag(data.get("enabled", defaults.enabled), "hooks.enabled"),
+        security_block=_choice(
+            data.get("security_block", defaults.security_block),
+            "hooks.security_block",
+            SECURITY_BLOCK_MODES,
+        ),
+        boundary=_choice(data.get("boundary", defaults.boundary), "hooks.boundary", BOUNDARY_MODES),
+        reminders=_flag(data.get("reminders", defaults.reminders), "hooks.reminders"),
+        prompt_nudges=_flag(
+            data.get("prompt_nudges", defaults.prompt_nudges), "hooks.prompt_nudges"
+        ),
+    )
+    known = frozenset(HookSettings.__dataclass_fields__)
+    return settings, _unknown(data, known, "hooks.")
+
+
+def _optional_dir(value: object) -> str | None:
+    """Validate ``adr_dir`` (string or null).
+
+    Args:
+        value: Raw JSON value.
+
+    Returns:
+        The normalised directory or ``None``.
+
+    Raises:
+        ConfigError: When the value is neither a non-empty string nor null.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("adr_dir: expected a non-empty string or null")
+    return _clean_path(value)
+
+
+def parse_config(data: object) -> Config:
+    """Validate decoded JSON into a :class:`Config` (pure).
+
+    Args:
+        data: Result of :func:`json.loads` on the config file.
+
+    Returns:
+        The validated configuration.
+
+    Raises:
+        ConfigError: When any value is invalid; the message names the key path.
+    """
+    if not isinstance(data, dict):
+        raise ConfigError("top level: expected a JSON object")
+    hooks, hook_warnings = _hooks(data.get("hooks", {}))
+    return Config(
+        docs_dir=_clean_path(_string(data.get("docs_dir", DEFAULT_DOCS_DIR), "docs_dir")),
+        adr_dir=_optional_dir(data.get("adr_dir")),
+        modules=_modules(data.get("modules", [])),
+        ignore_paths=tuple(
+            _clean_path(p) for p in _strings(data.get("ignore_paths", []), "ignore_paths")
+        ),
+        disabled_rules=frozenset(_strings(data.get("disabled_rules", []), "disabled_rules")),
+        thresholds=_thresholds(data.get("thresholds", {})),
+        hooks=hooks,
+        warnings=tuple(_unknown(data, _TOP_KEYS, "") + hook_warnings),
+    )
+
+
+def load_config(root: Path) -> Config:
+    """Read ``<root>/.pragmatic-arch.json``; a missing file yields the defaults.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        The validated configuration.
+
+    Raises:
+        ConfigError: When the file cannot be read, is not valid JSON, or is invalid;
+            the message starts with the file path.
+    """
+    path = Path(root) / CONFIG_FILENAME
+    if not path.exists():
+        return default_config()
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        raise ConfigError(f"cannot read file ({exc.strerror or exc})", str(path)) from exc
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        reason = f"invalid JSON at line {exc.lineno} column {exc.colno}: {exc.msg}"
+        raise ConfigError(reason, str(path)) from exc
+    try:
+        return parse_config(data)
+    except ConfigError as exc:
+        raise ConfigError(exc.reason, str(path)) from exc
+
+
+def config_to_dict(cfg: Config) -> dict[str, object]:
+    """Serialise a configuration back to the JSON schema (inverse of :func:`parse_config`).
+
+    Args:
+        cfg: Configuration.
+
+    Returns:
+        JSON-compatible mapping; ``parse_config(config_to_dict(c)) == c`` minus warnings.
+    """
+    modules: list[dict[str, object]] = []
+    for m in cfg.modules:
+        entry: dict[str, object] = {
+            "name": m.name,
+            "paths": list(m.paths),
+            "public": list(m.public),
+        }
+        if m.allowed_deps is not None:
+            entry["allowed_deps"] = sorted(m.allowed_deps)
+        modules.append(entry)
+    return {
+        "docs_dir": cfg.docs_dir,
+        "adr_dir": cfg.adr_dir,
+        "modules": modules,
+        "ignore_paths": list(cfg.ignore_paths),
+        "disabled_rules": sorted(cfg.disabled_rules),
+        "thresholds": dict(cfg.thresholds),
+        "hooks": {
+            "enabled": cfg.hooks.enabled,
+            "security_block": cfg.hooks.security_block,
+            "boundary": cfg.hooks.boundary,
+            "reminders": cfg.hooks.reminders,
+            "prompt_nudges": cfg.hooks.prompt_nudges,
+        },
+    }
+
+
+def resolve_adr_dir(root: Path, cfg: Config) -> Path:
+    """Locate the decision log: configured dir, else first existing candidate, else default.
+
+    Args:
+        root: Repository root.
+        cfg: Configuration.
+
+    Returns:
+        Absolute-or-root-relative path of the decision-log directory (may not exist).
+    """
+    base = Path(root)
+    if cfg.adr_dir:
+        return base / cfg.adr_dir
+    for candidate in ADR_DIR_CANDIDATES:
+        if (base / candidate).is_dir():
+            return base / candidate
+    return base / DEFAULT_ADR_DIR

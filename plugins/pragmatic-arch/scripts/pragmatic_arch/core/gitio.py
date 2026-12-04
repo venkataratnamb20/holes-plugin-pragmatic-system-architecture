@@ -1,0 +1,488 @@
+r"""Git access through an injected runner so every consumer stays deterministic in tests.
+
+All git calls go through a :data:`GitRunner` (``args -> stdout``). Production code builds
+one with :func:`make_runner`, which never uses a shell, pins locale-independent output
+options and enforces a timeout. Parsers are pure functions over git's stdout, and the
+``format_*`` helpers are their inverses (used by test fakes and property tests).
+
+The log format separates commits with ASCII RS (``\x1e``) and fields with ASCII US
+(``\x1f``); neither appears in real subjects, names or e-mails, which makes the parser
+robust against pipes, tabs and ``=>`` in commit subjects.
+
+Examples:
+    >>> run = lambda args: "true\n"
+    >>> is_repo(run)
+    True
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+GitRunner = Callable[[Sequence[str]], str]
+"""Run git with the given arguments (without the leading ``git``) and return stdout.
+
+Implementations raise :class:`GitError` on any failure.
+"""
+
+RECORD_SEP = "\x1e"
+"""Separates commit records in :data:`LOG_FORMAT` output."""
+FIELD_SEP = "\x1f"
+"""Separates fields inside a commit header or a ref line."""
+
+LOG_FORMAT = "--format=" + RECORD_SEP + FIELD_SEP.join(["%H", "%an", "%ae", "%at", "%P", "%s"])
+REF_FORMAT = (
+    f"--format=%(refname:short){FIELD_SEP}%(objectname){FIELD_SEP}%(*objectname)"
+    f"{FIELD_SEP}%(creatordate:unix){FIELD_SEP}%(symref)"
+)
+
+_GIT_CONFIG_OVERRIDES = (
+    "-c",
+    "core.quotepath=off",
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "color.ui=never",
+)
+_HEADER_FIELDS = 6
+_REF_FIELDS = 5
+_STDERR_LIMIT = 300
+_RENAME_BRACES = re.compile(r"^(?P<pre>.*?)\{(?P<old>[^{}]*) => (?P<new>[^{}]*)\}(?P<post>.*)$")
+_C_ESCAPES = {
+    "n": "\n", "t": "\t", '"': '"', "\\": "\\", "a": "\a", "b": "\b", "f": "\f",
+    "r": "\r", "v": "\v",
+}  # fmt: skip
+
+
+class GitError(RuntimeError):
+    """Raised when git is missing, times out, or exits with a non-zero status."""
+
+
+@dataclass(frozen=True)
+class FileChange:
+    """Line churn of one file in one commit.
+
+    Attributes:
+        path: Repository-relative POSIX path after the commit.
+        added: Added lines, or ``None`` for binary files.
+        deleted: Deleted lines, or ``None`` for binary files.
+        old_path: Previous path when git detected a rename, else ``None``.
+    """
+
+    path: str
+    added: int | None
+    deleted: int | None
+    old_path: str | None = None
+
+
+@dataclass(frozen=True)
+class Commit:
+    """One commit from ``git log``.
+
+    Attributes:
+        sha: Full commit hash.
+        author: Author name.
+        email: Author e-mail.
+        timestamp: Author time as a Unix epoch (seconds).
+        subject: First line of the message.
+        parents: Parent hashes; two or more for merge commits.
+        files: Per-file churn (empty for merge commits).
+    """
+
+    sha: str
+    author: str
+    email: str
+    timestamp: int
+    subject: str
+    parents: tuple[str, ...]
+    files: tuple[FileChange, ...]
+
+
+@dataclass(frozen=True)
+class Ref:
+    """A branch or tag.
+
+    Attributes:
+        name: Short ref name (``main``, ``origin/feature-x``, ``v1.2.0``).
+        sha: Commit hash the ref points to (annotated tags are peeled).
+        timestamp: Creator date as Unix epoch (tagger date or commit date).
+    """
+
+    name: str
+    sha: str
+    timestamp: int
+
+
+Spawn = Callable[..., Any]
+"""Signature-compatible stand-in for :func:`subprocess.run` (injected in tests)."""
+
+
+def make_runner(root: Path, timeout_s: float = 20.0, *, spawn: Spawn = subprocess.run) -> GitRunner:
+    """Build the production :data:`GitRunner` for a repository.
+
+    The runner executes ``git -C <root> -c ... <args>`` as an argv list (never a shell),
+    with prompts and optional locks disabled, a timeout, and stdout decoded as UTF-8 with
+    replacement. A leading ``"git"`` in ``args`` is tolerated and dropped.
+
+    Args:
+        root: Repository directory.
+        timeout_s: Per-call timeout in seconds.
+        spawn: Process launcher, :func:`subprocess.run` by default.
+
+    Returns:
+        A runner raising :class:`GitError` on failure.
+    """
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+
+    def run(args: Sequence[str]) -> str:
+        argv = list(args[1:] if args and args[0] == "git" else args)
+        command = ["git", "-C", str(root), *_GIT_CONFIG_OVERRIDES, *argv]
+        try:
+            done = spawn(
+                command,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+                stdin=subprocess.DEVNULL,
+                env=env,
+            )
+        except FileNotFoundError as exc:
+            raise GitError("git is not installed or not on PATH") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise GitError(f"git {' '.join(argv[:1])} timed out after {timeout_s:g}s") from exc
+        except OSError as exc:
+            raise GitError(f"could not run git: {exc}") from exc
+        if done.returncode != 0:
+            detail = bytes(done.stderr).decode("utf-8", "replace").strip()[:_STDERR_LIMIT]
+            raise GitError(f"git {' '.join(argv[:1])} failed ({done.returncode}): {detail}")
+        return bytes(done.stdout).decode("utf-8", "replace")
+
+    return run
+
+
+def is_repo(run: GitRunner) -> bool:
+    """Tell whether the runner points inside a git work tree.
+
+    Args:
+        run: Git runner.
+
+    Returns:
+        ``True`` when ``git rev-parse --is-inside-work-tree`` answers ``true``.
+    """
+    try:
+        return run(["rev-parse", "--is-inside-work-tree"]).strip() == "true"
+    except GitError:
+        return False
+
+
+def _since_arg(epoch: int) -> str:
+    """Render ``--since`` in a date format every git version parses unambiguously.
+
+    Args:
+        epoch: Unix timestamp.
+
+    Returns:
+        The ``--since=...`` argument.
+    """
+    stamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S +0000")
+    return f"--since={stamp}"
+
+
+def log(
+    run: GitRunner,
+    *,
+    max_commits: int = 5000,
+    since_epoch: int | None = None,
+    paths: Sequence[str] = (),
+) -> tuple[Commit, ...]:
+    """Read commit history with per-file numstat churn (newest first, merges included).
+
+    Args:
+        run: Git runner.
+        max_commits: Maximum number of commits to read.
+        since_epoch: Only commits newer than this Unix timestamp, when given.
+        paths: Restrict history to these repository-relative paths.
+
+    Returns:
+        Parsed commits.
+
+    Raises:
+        GitError: When git fails.
+    """
+    args = [
+        "log",
+        f"--max-count={max_commits}",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--numstat",
+        LOG_FORMAT,
+    ]
+    if since_epoch is not None:
+        args.append(_since_arg(since_epoch))
+    if paths:
+        args.extend(["--", *paths])
+    return parse_log(run(args))
+
+
+def _unquote_c(raw: str) -> str:
+    r"""Decode a C-style quoted path as printed by git (``"a\tb"``, octal UTF-8 bytes).
+
+    Args:
+        raw: Path text, possibly wrapped in double quotes.
+
+    Returns:
+        The decoded path, or ``raw`` unchanged when it is not a complete quoted string.
+    """
+    if len(raw) < 2 or not (raw.startswith('"') and raw.endswith('"')):
+        return raw
+    body, out, i = raw[1:-1], bytearray(), 0
+    while i < len(body):
+        char = body[i]
+        if char == "\\" and i + 1 < len(body):
+            nxt = body[i + 1]
+            octal = body[i + 1 : i + 4]
+            if len(octal) == 3 and all(c in "01234567" for c in octal):
+                out.append(int(octal, 8))
+                i += 4
+                continue
+            out.extend(_C_ESCAPES.get(nxt, nxt).encode())
+            i += 2
+            continue
+        out.extend(char.encode())
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
+def _clean(path: str) -> str:
+    """Collapse empty segments produced by rename-brace expansion.
+
+    Args:
+        path: POSIX path.
+
+    Returns:
+        The path without ``//`` or leading/trailing slashes.
+    """
+    return "/".join(part for part in path.split("/") if part)
+
+
+def parse_numstat_path(raw: str) -> tuple[str, str | None]:
+    """Decode the path column of a ``--numstat`` line, resolving rename notation.
+
+    Args:
+        raw: Third column of a numstat line, e.g. ``src/{old => new}/a.py``.
+
+    Returns:
+        ``(new_path, old_path)``; ``old_path`` is ``None`` when there was no rename.
+
+    Examples:
+        >>> parse_numstat_path("lib/{a => b}/x.py")
+        ('lib/b/x.py', 'lib/a/x.py')
+    """
+    text = _unquote_c(raw)
+    braces = _RENAME_BRACES.match(text)
+    if braces:
+        pre, post = braces.group("pre"), braces.group("post")
+        old = _clean(pre + braces.group("old") + post)
+        new = _clean(pre + braces.group("new") + post)
+        return new, old
+    if " => " in text:
+        old, new = text.split(" => ", 1)
+        return new, old
+    return text, None
+
+
+def _count(raw: str) -> int | None:
+    """Parse a numstat count, mapping git's binary marker ``-`` to ``None``.
+
+    Args:
+        raw: Count column.
+
+    Returns:
+        The count, or ``None`` for binary files.
+
+    Raises:
+        ValueError: When the column is neither a number nor ``-``.
+    """
+    return None if raw == "-" else int(raw)
+
+
+def _parse_numstat(lines: Iterable[str]) -> tuple[FileChange, ...]:
+    """Parse numstat lines, skipping anything malformed.
+
+    Args:
+        lines: Lines following a commit header.
+
+    Returns:
+        File changes in output order.
+    """
+    changes = []
+    for line in lines:
+        parts = line.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        try:
+            added, deleted = _count(parts[0]), _count(parts[1])
+        except ValueError:
+            continue
+        path, old_path = parse_numstat_path(parts[2])
+        changes.append(FileChange(path, added, deleted, old_path))
+    return tuple(changes)
+
+
+def _parse_record(record: str) -> Commit | None:
+    """Parse one RS-delimited commit record.
+
+    Args:
+        record: Header line followed by numstat lines.
+
+    Returns:
+        The commit, or ``None`` when the header is malformed.
+    """
+    header, _, body = record.partition("\n")
+    fields = header.split(FIELD_SEP)
+    if len(fields) < _HEADER_FIELDS:
+        return None
+    sha, author, email, stamp, parents = fields[:5]
+    try:
+        timestamp = int(stamp)
+    except ValueError:
+        return None
+    subject = FIELD_SEP.join(fields[5:])
+    files = _parse_numstat(body.splitlines())
+    return Commit(sha, author, email, timestamp, subject, tuple(parents.split()), files)
+
+
+def parse_log(output: str) -> tuple[Commit, ...]:
+    """Parse the stdout of :func:`log` (``LOG_FORMAT`` plus ``--numstat``).
+
+    Args:
+        output: Raw git stdout.
+
+    Returns:
+        Commits in output order; malformed records are skipped.
+    """
+    parsed = (_parse_record(chunk) for chunk in output.split(RECORD_SEP)[1:])
+    return tuple(c for c in parsed if c is not None)
+
+
+def _format_change(change: FileChange) -> str:
+    """Render one numstat line.
+
+    Args:
+        change: File change.
+
+    Returns:
+        ``added<TAB>deleted<TAB>path`` using git's rename notation when needed.
+    """
+    added = "-" if change.added is None else str(change.added)
+    deleted = "-" if change.deleted is None else str(change.deleted)
+    path = change.path if change.old_path is None else f"{change.old_path} => {change.path}"
+    return f"{added}\t{deleted}\t{path}"
+
+
+def format_log(commits: Iterable[Commit]) -> str:
+    """Render commits exactly as :func:`log` receives them from git (inverse of parse).
+
+    Args:
+        commits: Commits to render.
+
+    Returns:
+        Text that :func:`parse_log` turns back into the same commits.
+    """
+    chunks = []
+    for c in commits:
+        header = FIELD_SEP.join(
+            [c.sha, c.author, c.email, str(c.timestamp), " ".join(c.parents), c.subject]
+        )
+        numstat = "".join(_format_change(f) + "\n" for f in c.files)
+        chunks.append(f"{RECORD_SEP}{header}\n" + (f"\n{numstat}" if numstat else ""))
+    return "".join(chunks)
+
+
+def parse_refs(output: str) -> tuple[Ref, ...]:
+    """Parse ``git for-each-ref`` output produced with :data:`REF_FORMAT`.
+
+    Annotated tags are peeled to their commit; symbolic refs (``origin/HEAD``) and
+    malformed lines are skipped.
+
+    Args:
+        output: Raw git stdout.
+
+    Returns:
+        Refs in output order.
+    """
+    refs = []
+    for line in output.splitlines():
+        fields = line.split(FIELD_SEP)
+        if len(fields) != _REF_FIELDS or fields[4]:
+            continue
+        name, sha, peeled, stamp, _ = fields
+        try:
+            refs.append(Ref(name, peeled or sha, int(stamp)))
+        except ValueError:
+            continue
+    return tuple(refs)
+
+
+def format_refs(refs: Iterable[Ref]) -> str:
+    """Render refs in :data:`REF_FORMAT` (inverse of :func:`parse_refs`).
+
+    Args:
+        refs: Refs to render.
+
+    Returns:
+        for-each-ref style text.
+    """
+    return "".join(FIELD_SEP.join([r.name, r.sha, "", str(r.timestamp), ""]) + "\n" for r in refs)
+
+
+def tags(run: GitRunner) -> tuple[Ref, ...]:
+    """List tags with their peeled commit and creation time.
+
+    Args:
+        run: Git runner.
+
+    Returns:
+        Tags as :class:`Ref` objects.
+
+    Raises:
+        GitError: When git fails.
+    """
+    return parse_refs(run(["for-each-ref", REF_FORMAT, "refs/tags"]))
+
+
+def branches(run: GitRunner, *, remote: bool = False) -> tuple[Ref, ...]:
+    """List local (or remote-tracking) branches with their tip commit time.
+
+    Args:
+        run: Git runner.
+        remote: List ``refs/remotes`` instead of ``refs/heads``.
+
+    Returns:
+        Branches as :class:`Ref` objects (symbolic refs such as ``origin/HEAD`` skipped).
+
+    Raises:
+        GitError: When git fails.
+    """
+    namespace = "refs/remotes" if remote else "refs/heads"
+    return parse_refs(run(["for-each-ref", REF_FORMAT, namespace]))
+
+
+def merge_commits(commits: Sequence[Commit]) -> tuple[Commit, ...]:
+    """Select merge commits (two or more parents).
+
+    Args:
+        commits: Commits from :func:`log`.
+
+    Returns:
+        Only the merge commits, order preserved.
+    """
+    return tuple(c for c in commits if len(c.parents) >= 2)
