@@ -16,12 +16,13 @@ finding with a `file:line` or a number, and keeps its hooks quiet and fail-open.
 ## First 5 minutes
 
 ```text
-/plugin marketplace add <owner>/<repo>
+/plugin marketplace add venkataratnamb20/holes-plugin-pragmatic-system-architecture
 /plugin install pragmatic-arch@pragmatic-arch-marketplace
 /pragmatic-arch:doctor
 ```
 
-Replace `<owner>/<repo>` with this repository's GitHub path. Then:
+The repository is private: installing needs a GitHub login with read access (Claude Code uses
+your git credentials). Then:
 
 - **New system (greenfield):** `/pragmatic-arch:start` shows a ✓/✗ page for the 8 steps,
   opts the project in with your consent, starts the decision log and walks you to drivers.

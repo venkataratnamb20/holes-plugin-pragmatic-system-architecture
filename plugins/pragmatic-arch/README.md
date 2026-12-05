@@ -31,12 +31,12 @@ Python analyzers, SLA and capacity calculators, decision helpers and ADR tooling
 1. **Install** from inside Claude Code:
 
    ```text
-   /plugin marketplace add <owner>/<repo>
+   /plugin marketplace add venkataratnamb20/holes-plugin-pragmatic-system-architecture
    /plugin install pragmatic-arch@pragmatic-arch-marketplace
    ```
 
-   Replace `<owner>/<repo>` with the GitHub repository that hosts this marketplace. From a
-   terminal: `claude plugin marketplace add <owner>/<repo>` then
+   The marketplace repository is private, so you need read access to it. From a terminal:
+   `claude plugin marketplace add venkataratnamb20/holes-plugin-pragmatic-system-architecture` then
    `claude plugin install pragmatic-arch@pragmatic-arch-marketplace`
    (add `--config hook_profile=minimal` to start with the quietest hooks).
    To try a local checkout for one session: `claude --plugin-dir plugins/pragmatic-arch`.

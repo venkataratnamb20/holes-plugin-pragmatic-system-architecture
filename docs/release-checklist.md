@@ -70,7 +70,7 @@ before the tag is pushed. What counts as breaking is defined in
 ## 7. Verify the published release
 
 - [ ] Clean install: with an empty `CLAUDE_CONFIG_DIR`, `claude plugin marketplace add
-      <owner>/<repo>#pragmatic-arch--vX.Y.Z`, `claude plugin install
+      venkataratnamb20/holes-plugin-pragmatic-system-architecture#pragmatic-arch--vX.Y.Z`, `claude plugin install
       pragmatic-arch@pragmatic-arch-marketplace`, `claude plugin list --json` shows `X.Y.Z`,
       `/pragmatic-arch:doctor` is all PASS on a sample project.
 - [ ] Upgrade: from the previous tag, `/plugin marketplace update pragmatic-arch-marketplace`
